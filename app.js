@@ -66,7 +66,7 @@ const AR2EN={
 'ابدأ المشي…':'Start walking…','ثبّت مكاني':'Pin my location','حزمة خرائط للتحميل':'A map pack to download',
 '٥ د':'5 min','١٠ د':'10 min','١٥ د':'15 min','٣٠ د':'30 min','٥ د ▾':'5 min ▾',
 'المؤشّر يقارن قوة آخر ثوانٍ بما قبلها على الشبكة المختارة وحدها. يقودك إلى نقطة تعمل فيها الإشارة — لا إلى البرج نفسه. القوة تتذبذب ±٥ dBm طبيعيًا، فاعتمد اتجاه المؤشّر عبر خطوات، لا قراءة واحدة.':'The indicator compares the last few seconds with what came before, on the chosen network only. It leads you to a point where the signal works — not to the tower itself. Strength naturally fluctuates ±5 dBm, so trust the indicator across steps, not a single reading.',
-'حين يعمل، يهتزّ هاتفك ويصلك إشعار عند عودة الإشارة بعد انقطاع — وعند ظهور خلية لم يرها هاتفك من قبل تُسجَّل «خلية جديدة» في الإشارات — ولو كان التطبيق مغلقًا.':'When on, your phone vibrates and a notification reaches you when signal returns after an outage — and when a cell your phone has never seen before appears, it is recorded as a \'new cell\' in the signals — even if the app is closed.'
+'حين يعمل، يهتزّ هاتفك ويصلك إشعار عند عودة الإشارة بعد انقطاع — وعند ظهور خلية لم يرها هاتفك من قبل تُسجَّل «خلية جديدة» في الإشارات — على أن يكون التطبيق نشطًا في الخلفية.':'When on, your phone vibrates and a notification reaches you when signal returns after an outage — and when a cell your phone has never seen before appears, it is recorded as a \'new cell\' in the signals — as long as the app is active in the background.'
 };
 function applyStaticLang(){
   const w=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT,{acceptNode:n=>{
@@ -90,7 +90,7 @@ function applyStaticLang(){
    1.143, so the exact-match walker missed it at every version bump and
    the footer never translated. The walker skips #appFooter (above) and
    footerPaint owns its text in both languages. */
-const APP_VERSION='1.219';
+const APP_VERSION='1.220';
 function footerPaint(){const f=$('appFooter');if(f)f.textContent=L('الحارس ','The Guardian ')+APP_VERSION+L(' — مشروع مجاني لكل إنسان، في كل بلد.',' — a free project for every human, in every country.')}
 function localizeStyle(st){
   if(uiLang!=='en'||!st)return st;
