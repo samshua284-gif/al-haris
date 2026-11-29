@@ -20,17 +20,23 @@ import android.telephony.TelephonyManager;
 import android.content.res.AssetFileDescriptor;
 import android.media.MediaPlayer;
 
-/** The tireless watcher: keeps location warm, catches the first flicker, looses the bow. */
+/** The tireless watcher: keeps location warm, catches the first signal, looses the bow. */
 public class WatchService extends Service {
     private Handler h = new Handler(Looper.getMainLooper());
     private LocationManager lm;
     private MediaPlayer salPlayer;
     private boolean wasNoService = false;
-    /* 1.179: a flicker the accuracy gate refused (fix coarser than 300 m)
+    /* 1.179: a signal the accuracy gate refused (fix coarser than 300 m)
        stays pending — retried on later ticks while the service lasts, so
        the pin is planted by the first good fix instead of being lost. */
     private boolean whisperPending = false;
     private long whisperPendingSince = 0;
+    /* 1.209: a NEW_CELL discovery whose log entry the accuracy gate
+       refused stays pending like a signal — retried on later ticks so
+       the pin is planted by the first good fix, never a guessed one. */
+    private String discoveryPendingFp = null;
+    private String discoveryPendingTech = null;
+    private long discoveryPendingSince = 0;
 
     private final LocationListener locListener = new LocationListener() {
         @Override public void onLocationChanged(Location l) { G.saveFix(WatchService.this, l); }
@@ -44,21 +50,104 @@ public class WatchService extends Service {
             boolean armed = G.armed(WatchService.this);
             boolean svc = G.hasService(WatchService.this);
             if (svc && (wasNoService || whisperPending)) {
-                if (G.logWhisper(WatchService.this, "لمعة")) { whisperPending = false; }
+                if (G.logWhisper(WatchService.this, "إشارة")) { whisperPending = false; }
                 else {
                     if (!whisperPending) whisperPendingSince = System.currentTimeMillis();
                     whisperPending = System.currentTimeMillis() - whisperPendingSince < 900000L;
                 }
             }
             if (!svc) { wasNoService = true; whisperPending = false; } else wasNoService = false;
+            discoveryTick();
             // 1.204: no tryFire here — under Hilal's reopened SOS spec
             // (one message, at the press only, never automatically)
             // nothing in the app sends without a press; the watcher
-            // only watches, logs flickers and minds the salawat.
+            // only watches, logs signals and minds the salawat.
             updateNotification();
             h.postDelayed(this, armed ? 8000 : 30000);
         }
     };
+
+    /* 1.209: background first-signal / new-cell discovery. The pure
+       state machine (DiscoveryLogic) is fed the radio's own state plus
+       the serving cell's fingerprint; its state and the known-cell set
+       persist in prefs so a service restart invents no transition. */
+    private DiscoveryLogic loadLogic() {
+        java.util.Set<String> known = new java.util.HashSet<>(
+            G.p(this).getStringSet("discovery_known", new java.util.HashSet<String>()));
+        return new DiscoveryLogic(known,
+            G.p(this).getBoolean("disc_in", false),
+            G.p(this).getBoolean("disc_out", false));
+    }
+    private void saveLogic(DiscoveryLogic dl) {
+        G.p(this).edit()
+            .putStringSet("discovery_known", new java.util.HashSet<>(dl.known()))
+            .putBoolean("disc_in", dl.inStretch())
+            .putBoolean("disc_out", dl.sawOutage())
+            .apply();
+    }
+
+    private void discoveryTick() {
+        try {
+            DiscoveryLogic.State st = G.serviceStateKind(this);
+            DiscoveryLogic dl = loadLogic();
+            if (!G.discoveryOn(this)) { dl.prime(st); saveLogic(dl); return; }
+            G.Serving sv = st == DiscoveryLogic.State.IN_SERVICE ? G.servingCell(this) : null;
+            DiscoveryLogic.Event ev = dl.tick(st,
+                sv != null ? sv.fingerprint : null, sv != null && sv.identityValid);
+            saveLogic(dl);
+            if (st == DiscoveryLogic.State.IN_SERVICE && discoveryPendingFp != null) plantPendingDiscovery();
+            if (ev == DiscoveryLogic.Event.SIGNAL_RETURN) {
+                alertDiscovery(false, sv);
+            } else if (ev == DiscoveryLogic.Event.NEW_CELL && sv != null) {
+                alertDiscovery(true, sv);
+                discoveryPendingFp = sv.fingerprint;
+                discoveryPendingTech = sv.tech;
+                discoveryPendingSince = System.currentTimeMillis();
+                plantPendingDiscovery();
+            }
+        } catch (Exception ignored) {}
+    }
+
+    private void plantPendingDiscovery() {
+        int r = G.logNewCell(this, discoveryPendingFp, discoveryPendingTech);
+        if (r == 0 || r == 1) { discoveryPendingFp = null; discoveryPendingTech = null; }
+        else if (System.currentTimeMillis() - discoveryPendingSince > 900000L) {
+            discoveryPendingFp = null; discoveryPendingTech = null;
+        }
+    }
+
+    /* The pocket alert: vibration + a high-importance notification on
+       its own channel, so it lands with the UI closed. Text names the
+       camped technology and its own dBm when the phone reports them —
+       absent readings are simply not claimed. */
+    private void alertDiscovery(boolean newCell, G.Serving sv) {
+        try {
+            String detail = "";
+            if (sv != null && sv.tech != null && !sv.tech.isEmpty()) {
+                detail = " — " + sv.tech + (sv.hasDbm ? " " + sv.dbm + " dBm" : "");
+            }
+            String text = en()
+                ? (newCell ? "📶 New cell discovered!" : "📶 Signal is back") + detail
+                : (newCell ? "📶 خلية جديدة!" : "📶 عادت الإشارة") + detail;
+            try {
+                android.os.Vibrator v = (android.os.Vibrator) getSystemService(VIBRATOR_SERVICE);
+                if (v != null) v.vibrate(android.os.VibrationEffect.createWaveform(
+                    new long[]{0, 300, 120, 300, 120, 600}, -1));
+            } catch (Exception ignored) {}
+            PendingIntent pi = PendingIntent.getActivity(this, 9,
+                new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE);
+            Notification n = new Notification.Builder(this, "discovery")
+                .setContentTitle(en() ? "The Guardian" : "الحارس")
+                .setContentText(text)
+                .setSmallIcon(android.R.drawable.ic_menu_mylocation)
+                .setContentIntent(pi)
+                .setAutoCancel(true)
+                .setVibrate(new long[]{0, 300, 120, 300, 120, 600})
+                .build();
+            NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+            nm.notify(1009, n);
+        } catch (Exception ignored) {}
+    }
 
     /* Salawat (1.97): 60 s heartbeat; plays the chosen clip when the
        configured interval (5/10/15/30 min) has elapsed and the UI is away.
@@ -114,8 +203,8 @@ public class WatchService extends Service {
             tm.listen(new PhoneStateListener() {
                 @Override public void onServiceStateChanged(ServiceState ss) {
                     if (ss != null && ss.getState() == ServiceState.STATE_IN_SERVICE) {
-                        G.logWhisper(WatchService.this, "لمعة");
-                        // 1.204: the flicker is logged, never fired —
+                        G.logWhisper(WatchService.this, "إشارة");
+                        // 1.204: the signal is logged, never fired —
                         // sends happen only at a button press.
                     }
                 }
@@ -129,6 +218,13 @@ public class WatchService extends Service {
             NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
             nm.createNotificationChannel(new NotificationChannel(
                 "guard", "الحارس", NotificationManager.IMPORTANCE_LOW));
+            // 1.209: discovery alerts get their own audible channel.
+            NotificationChannel disc = new NotificationChannel(
+                "discovery", en() ? "Signal discovery" : "اكتشاف الإشارة",
+                NotificationManager.IMPORTANCE_HIGH);
+            disc.enableVibration(true);
+            disc.setVibrationPattern(new long[]{0, 300, 120, 300, 120, 600});
+            nm.createNotificationChannel(disc);
         }
     }
 

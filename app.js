@@ -17,8 +17,8 @@ const AR2EN={
 'عدّاد قوة إشارة':'Signal strength meter','🔄 تحديث القياس الآن':'🔄 Measure now',
 '📍 قوة الإشارة تنتظر تشغيل الموقع — أندرويد يحجب قراءات الأبراج والموقع مغلق.':'📍 Signal strength needs Location on — Android hides tower readings while Location is off.',
 'افتح إعدادات الموقع في الهاتف':"Open the phone's Location settings",'فتح إعدادات الموقع':'Open Location settings',
-'سجّل لمعة هنا':'Log a flicker here','فتح إعدادات الشبكة (فرض 2G)':'Open network settings (force 2G)','فتح إعدادات الشبكة':'Open network settings',
-'🎯 صيد الإشارة':'🎯 Signal hunt','دلّني إلى أقرب لمعة معروفة':'Guide me to the nearest known flicker','الأقرب مسافة':'Nearest by distance',
+'سجّل إشارة هنا':'Log a signal here','فتح إعدادات الشبكة (فرض 2G)':'Open network settings (force 2G)','فتح إعدادات الشبكة':'Open network settings',
+'🎯 صيد الإشارة':'🎯 Signal hunt','دلّني إلى أقرب إشارة معروفة':'Guide me to the nearest known signal','الأقرب مسافة':'Nearest by distance',
 'سهم اتجاه العودة':'Return direction arrow','المكان المثبّت الجديد':'Newest pinned place',
 'اضغط السهم لعرض الهدف على الخريطة، واتبع إشارة السهم إلى مكانك.':'Tap the arrow to show the target on the map, and follow the arrow back to your place.',
 '🔄 البدء من جديد':'🔄 Start over','↩ العودة إلى مكان مثبّت':'↩ Return to a pinned place',
@@ -29,7 +29,7 @@ const AR2EN={
 '📩 افتحها في تطبيق الرسائل — إرسال مضمون من هاتفك':'📩 Open it in Messages — sending guaranteed from your phone',
 'إلغاء الاستغاثة (اضغط مطوّلًا)':'Cancel SOS (press and hold)','أنا بخير — ألغِ الاستغاثة (اضغط مطوّلًا)':"I'm fine — cancel the SOS (press and hold)",
 'اضغط زر «أنا بخير» في الأعلى متى أردت إرسال رسالة الطمأنينة بنفسك — لا تُرسَل إلا بإذنك.':'Press the "I am fine" button above whenever you want to send the all-clear yourself — it is sent only with your permission.',
-'🔴 مُسلَّحة — أراقب الشبكة… ستطير رسالتك عند أول لمعة تغطية.':'🔴 Armed — watching the network… your message will fly at the first flicker of coverage.',
+'🔴 مُسلَّحة — أراقب الشبكة… ستطير رسالتك عند أول إشارة تغطية.':'🔴 Armed — watching the network… your message will fly at the first signal of coverage.',
 'الضغطة المطوّلة مقصودة — حماية من اللمس العارض في الجيب.':'The long press is intentional — protection against accidental touches in your pocket.',
 'الخريطة — تعمل بلا إنترنت':'The map — works with no internet','افتح الخريطة':'Open the map',
 'الرئيسية':'Home','الأماكن':'Places','المنارة':'Beacon','الإعداد':'Settings',
@@ -56,22 +56,23 @@ const AR2EN={
 '✅ تأكّد وصول رسالة الاستغاثة إلى هاتف المستقبِل (تقرير تسليم من الشبكة).':"✅ Confirm the SOS message reached the recipient's phone (a delivery report from the network).",
 'حفظ الإعداد':'Save settings','مستودع المشروع على GitHub':'Project repository on GitHub','📋 نسخ الرابط':'📋 Copy link','إعادة الضبط — مسح ما كتبتُه بيدي':'Reset — erase what I wrote by hand',
 'كل شيء يُحفَظ على هاتفك فقط. لا حسابات ولا خوادم ولا إنترنت.':'Everything is stored on your phone only. No accounts, no servers, no internet.',
-'الحارس 1.143 — مشروع مجاني لكل إنسان، في كل بلد.':'The Guardian 1.143 — a free project for every human, in every country.',
 '✅ أنا بخير — ألغِ الاستغاثة':'✅ I am fine — cancel the SOS',
 '🎯 وضع صيد الإشارة — امشِ واتبع القوة':'🎯 Signal hunt mode — walk and follow the strength',
 '2G — شبكة الاستغاثة':'2G — the SOS network',
 'الصيد يحتاج حركة: امشِ ١٠–٢٠ مترًا في اتجاه، وراقب المؤشّر، ثم جرّب اتجاهًا آخر وقارن.':'Hunting needs movement: walk 10–20 metres in one direction, watch the indicator, then try another direction and compare.',
 'أفضل نقطة في هذا الصيد: —':'Best point in this hunt: —','أرني الأفضل على الخريطة':'Show me the best on the map','✕ إنهاء الصيد':'✕ End the hunt',
-'خريطة اللمعات':'Flicker map','خرائط طرق + صور أقمار — تُنزَّل مرة واحدة ثم تعمل بلا إنترنت أبدًا.':'Road maps + satellite imagery — downloaded once, then they work with no internet, ever.',
+'خريطة الإشارات':'Signal map','خرائط طرق + صور أقمار — تُنزَّل مرة واحدة ثم تعمل بلا إنترنت أبدًا.':'Road maps + satellite imagery — downloaded once, then they work with no internet, ever.',
 'لا خرائط منزّلة بعد.':'No downloaded maps yet.','تنزيل حزمة':'Download a pack',
 'ابدأ المشي…':'Start walking…','ثبّت مكاني':'Pin my location','حزمة خرائط للتحميل':'A map pack to download',
 '٥ د':'5 min','١٠ د':'10 min','١٥ د':'15 min','٣٠ د':'30 min','٥ د ▾':'5 min ▾',
-'المؤشّر يقارن قوة آخر ثوانٍ بما قبلها على الشبكة المختارة وحدها. يقودك إلى نقطة تعمل فيها الإشارة — لا إلى البرج نفسه. القوة تتذبذب ±٥ dBm طبيعيًا، فاعتمد اتجاه المؤشّر عبر خطوات، لا قراءة واحدة.':'The indicator compares the last few seconds with what came before, on the chosen network only. It leads you to a point where the signal works — not to the tower itself. Strength naturally fluctuates ±5 dBm, so trust the indicator across steps, not a single reading.'
+'المؤشّر يقارن قوة آخر ثوانٍ بما قبلها على الشبكة المختارة وحدها. يقودك إلى نقطة تعمل فيها الإشارة — لا إلى البرج نفسه. القوة تتذبذب ±٥ dBm طبيعيًا، فاعتمد اتجاه المؤشّر عبر خطوات، لا قراءة واحدة.':'The indicator compares the last few seconds with what came before, on the chosen network only. It leads you to a point where the signal works — not to the tower itself. Strength naturally fluctuates ±5 dBm, so trust the indicator across steps, not a single reading.',
+'حين يعمل، يهتزّ هاتفك ويصلك إشعار عند عودة الإشارة بعد انقطاع — وعند ظهور خلية لم يرها هاتفك من قبل تُسجَّل «خلية جديدة» في الإشارات — ولو كان التطبيق مغلقًا.':'When on, your phone vibrates and a notification reaches you when signal returns after an outage — and when a cell your phone has never seen before appears, it is recorded as a \'new cell\' in the signals — even if the app is closed.'
 };
 function applyStaticLang(){
   const w=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT,{acceptNode:n=>{
     const p=n.parentElement;if(!p)return NodeFilter.FILTER_REJECT;
     if(p.closest('[data-nolang]'))return NodeFilter.FILTER_REJECT;
+    if(p.closest('#appFooter'))return NodeFilter.FILTER_REJECT;
     if(p.tagName==='SCRIPT'||p.tagName==='STYLE')return NodeFilter.FILTER_REJECT;
     return NodeFilter.FILTER_ACCEPT;}});
   const nodes=[];while(w.nextNode())nodes.push(w.currentNode);
@@ -84,12 +85,44 @@ function applyStaticLang(){
   document.querySelectorAll('[data-ph-ar]').forEach(el=>{el.placeholder=uiLang==='en'?el.dataset.phEn:el.dataset.phAr});
   document.title=uiLang==='en'?'The Guardian':'الحارس';
 }
+/* 1.210: the footer is painted from parts (name + APP_VERSION + slogan)
+   instead of one whole-string dict key — the key had been stale since
+   1.143, so the exact-match walker missed it at every version bump and
+   the footer never translated. The walker skips #appFooter (above) and
+   footerPaint owns its text in both languages. */
+const APP_VERSION='1.212';
+function footerPaint(){const f=$('appFooter');if(f)f.textContent=L('الحارس ','The Guardian ')+APP_VERSION+L(' — مشروع مجاني لكل إنسان، في كل بلد.',' — a free project for every human, in every country.')}
 function localizeStyle(st){
   if(uiLang!=='en'||!st)return st;
   const c=JSON.parse(JSON.stringify(st));
   (c.layers||[]).forEach(ly=>{const tf=ly.layout&&ly.layout['text-field'];
     if(Array.isArray(tf)&&tf[0]==='coalesce')ly.layout['text-field']=['coalesce',['get','name_en'],['get','name'],['get','name:nonlatin'],['get','name:ar']];});
   return c;
+}
+/* 1.212 (Hilal's field report, 2026-11-29): a place pinned with no typed
+   name gets the auto-name L('مكاني — ','My place — ')+HH:MM at BOTH pin
+   sites (btnAddPlace, btnPinHere — the pad there is padStart(2,'0'), so
+   the stored form is always «مكاني — 10:15» / "My place — 09:05"). That
+   generated name was then STORED as a literal, so switching the UI
+   language never revisited it: a place pinned in Arabic kept its Arabic
+   name in the English UI (his screenshot: «مكاني — 10:15» on the newest-
+   pinned card). On every language switch, rewrite stored names that
+   match the auto-default pattern EXACTLY (nothing else — a name he typed
+   or renamed, even one merely starting with «مكاني», is his own words
+   and is never touched), preserving the HH:MM suffix byte-for-byte.
+   Idempotent, and AR→EN→AR returns the original string exactly.
+   Every name display reads state.places live (renderHome, renderJourney,
+   renderPlaces' target menu, arrowTargetObj, renderMapPlaces popups),
+   and neither journeyPin nor navTarget caches a name (coords only), so
+   persisting the rewrite here re-names the place everywhere at once. */
+const AUTO_PLACE_NAME_RE=/^(?:مكاني|My place) — (\d{2}:\d{2})$/;
+function relocalizePlaceNames(){
+  const pl=state.places||[];let changed=false;
+  pl.forEach(p=>{if(!p||typeof p.name!=='string')return;
+    const m=p.name.match(AUTO_PLACE_NAME_RE);
+    if(m){const nn=L('مكاني — ','My place — ')+m[1];if(nn!==p.name){p.name=nn;changed=true}}});
+  if(changed){GN&&GN.savePlaces(JSON.stringify(pl));state.places=pl}
+  return changed;
 }
 function setLang(l){
   uiLang=l;try{localStorage.setItem('uiLang',l)}catch(e){}
@@ -108,8 +141,16 @@ function setLang(l){
   // refilling never loses his own words.
   setupFilled=false;
   try{refresh()}catch(e){}
+  // 1.212: refresh() has just reloaded the authoritative places from the
+  // native store — re-name auto-default pins into the new language,
+  // persist, and repaint the name-bearing views refresh() already drew
+  // with the old names (the target menu's change-signature includes the
+  // names, so renderPlaces rebuilds it; map popups are rebuilt too).
+  try{if(relocalizePlaceNames()){renderPlaces();renderHome();renderJourney();try{renderMapPlaces()}catch(_){}try{renderArrow();renderHomeArrow()}catch(_){}}}catch(e){}
   try{renderPacks()}catch(e){}
   try{salawatPaint()}catch(e){}
+  try{discoveryPaint()}catch(e){}
+  try{footerPaint()}catch(e){}
   try{renderLocStatus()}catch(e){}
   try{fillPackCenters();refreshPackEst()}catch(e){}
   if(typeof mapObj!=='undefined'&&mapObj)try{refreshMapStyle()}catch(e){}
@@ -196,7 +237,7 @@ function renderHomeArrow(){
      standing on (<=30 m) when another place exists. He would pin a
      destination, walk back to his start pin, and the auto arrow kept
      pointing at the START pin under his feet while nothing pointed at the
-     destination pin. The flicker picker already had this "you are here"
+     destination pin. The signal picker already had this "you are here"
      skip; places now have it too. */
     let best=null,near=pl[0],nd2=1e18;bd=1e18;pl.forEach(p=>{const d=hav(myLoc.lat,myLoc.lng,p.lat,p.lng);if(d<nd2){nd2=d;near=p}if(d>30&&d<bd){bd=d;best=p}});if(!best){best=near;bd=nd2}name=best.name;b=brg(myLoc.lat,myLoc.lng,best.lat,best.lng)}
   const _ph=phoneHeading();const rel=_ph==null?b:b-_ph;
@@ -218,7 +259,7 @@ function renderPlaces(){
     const cur=sel.value;
     sel.innerHTML='<option value="">'+L('— اختر هدف العودة —','— Choose a return target —')+'</option>';
     pl.forEach((p,i)=>{const o=document.createElement('option');o.value='p'+i;o.textContent='📍 '+p.name;sel.appendChild(o)});
-    if((state.whispers||[]).length){const o=document.createElement('option');o.value='w';o.textContent=L('📶 أقرب لمعة معروفة','📶 Nearest known flicker');sel.appendChild(o)}
+    if((state.whispers||[]).length){const o=document.createElement('option');o.value='w';o.textContent=L('📶 أقرب إشارة معروفة','📶 Nearest known signal');sel.appendChild(o)}
     if(cur)sel.value=cur;
   }
   /* 1.190 (Hilal, correcting 1.189): NO places list on this page at
@@ -239,7 +280,7 @@ function arrowTargetObj(){
       if(d>=30&&d<bd){bd=d;best=w}});
     const pick=best||near;
     return pick?{lat:pick.lat,lng:pick.lng,kind:'w',here:!best,
-      label:L('أقرب لمعة (','Nearest flicker (')+(pick.net||'')+' '+(pick.dbm||'')+'dBm)'}:null;
+      label:L('أقرب إشارة (','Nearest signal (')+(pick.net||'')+' '+(pick.dbm||'')+'dBm)'}:null;
   }
   if(v&&v[0]==='p'){const p=(state.places||[])[+v.slice(1)];if(p)return{lat:p.lat,lng:p.lng,label:p.name}}
   return null;
@@ -281,7 +322,7 @@ function renderReturnLists(){
       box.appendChild(d);
     };
     pl.forEach((p,i)=>mk('📍 <b>'+p.name+'</b>',myLoc?fmtDist(hav(myLoc.lat,myLoc.lng,p.lat,p.lng)):'','p'+i));
-    if((state.whispers||[]).length)mk(L('📶 <b>أقرب لمعة معروفة</b>','📶 <b>Nearest known flicker</b>'),'','w');
+    if((state.whispers||[]).length)mk(L('📶 <b>أقرب إشارة معروفة</b>','📶 <b>Nearest known signal</b>'),'','w');
   });
 }
 /* 1.189 (Hilal): the «البدء من جديد» button is deleted — it only threw
@@ -346,29 +387,29 @@ function renderSos(){
     const errSuffix=(state.sendError>0)?(()=>{const errs={1:L('خطأ عام من الشبكة','General network error'),2:L('الراديو مغلق (وضع طيران؟)','Radio off (airplane mode?)'),3:L('بنية رسالة فارغة','Empty message body'),4:L('لا خدمة خلوية في تلك اللحظة','No cellular service at that moment'),5:L('تجاوز حدّ إرسال الرسائل','Message sending limit exceeded'),6:L('قيود أرقام ثابتة (FDN)','Fixed dialling number (FDN) restrictions'),7:L('الرقم القصير محظور','Short code blocked'),8:L('الرقم القصير محظور دائمًا','Short code permanently blocked'),9:L('الراديو غير متاح','Radio not available'),10:L('رفض صريح من الشبكة','Explicit network rejection'),15:L('خطأ في النظام','System error'),16:L('خطأ في المودم','Modem error'),17:L('خطأ شبكة لحظة الإرسال — كثيرًا ما يرتبط بمكالمات الواي فاي؛ جرّب إطفاء الواي فاي','Network error at send time — often linked to Wi-Fi calling; try turning Wi-Fi off'),18:L('خطأ في ترميز الرسالة','Message encoding error'),30:L('فشلت إعادة محاولة الإرسال','The send retry failed')};return L(' ⚠ آخر محاولة رفضها الهاتف: ',' ⚠ The phone rejected the last attempt: ')+(errs[state.sendError]||(L('رمز ','code ')+state.sendError))+L(' — تُعاد المحاولة تلقائيًا كل دقيقة.',' — it retries automatically every minute.');})():'';
     if(sent){
       $('sosArmHead').textContent=L('🔴 أُطلقت الرسالة — أراقب تأكيد الوصول من الشبكة…','🔴 Message launched — watching for the network delivery confirmation…');
-      $('sosArmInfo').textContent=L('أُطلقت ','Launched at ')+new Date(state.sentAt||Date.now()).toLocaleTimeString()+L(' إلى ',' to ')+(state.recipients||'').replace(/\s*\n\s*/g,L('، ', ', '))+L(' — إن لم يتأكد الوصول خلال ٣ دقائق تُعاد تلقائيًا عند أول لمعة.',' — if delivery is not confirmed within 3 minutes, it retries automatically at the first flicker.')+errSuffix;
+      $('sosArmInfo').textContent=L('أُطلقت ','Launched at ')+new Date(state.sentAt||Date.now()).toLocaleTimeString()+L(' إلى ',' to ')+(state.recipients||'').replace(/\s*\n\s*/g,L('، ', ', '))+L(' — إن لم يتأكد الوصول خلال ٣ دقائق تُعاد تلقائيًا عند أول إشارة.',' — if delivery is not confirmed within 3 minutes, it retries automatically at the first signal.')+errSuffix;
     }else{
-      $('sosArmHead').textContent=L('🔴 مُسلَّحة — أراقب الشبكة… ستطير رسالتك عند أول لمعة تغطية.','🔴 Armed — watching the network… your message will fly at the first flicker of coverage.');
-      $('sosArmInfo').textContent=L('سُلّحت ','Armed at ')+new Date(state.armedAt||Date.now()).toLocaleTimeString()+' — '+(sig.service?L('توجد إشارة الآن، القوس يُطلِق…','There is signal now — the bow is loosing…'):L('لا إشارة الآن؛ ستنطلق عند أول لمعة.','No signal now; it will launch at the first flicker.'))+errSuffix;
+      $('sosArmHead').textContent=L('🔴 مُسلَّحة — أراقب الشبكة… ستطير رسالتك عند أول إشارة تغطية.','🔴 Armed — watching the network… your message will fly at the first signal of coverage.');
+      $('sosArmInfo').textContent=L('سُلّحت ','Armed at ')+new Date(state.armedAt||Date.now()).toLocaleTimeString()+' — '+(sig.service?L('توجد إشارة الآن، القوس يُطلِق…','There is signal now — the bow is loosing…'):L('لا إشارة الآن؛ ستنطلق عند أول إشارة.','No signal now; it will launch at the first signal.'))+errSuffix;
     }
   }
   $('idCard').innerHTML='<b>'+(state.name||'—')+'</b><br>'+(myLoc?(L('آخر موقع معروف: ','Last known location: ')+myLoc.lat.toFixed(5)+' , '+myLoc.lng.toFixed(5)):L('الموقع: بانتظار GPS','Location: waiting for GPS'))+'<br><span class="dim">'+L('للمنقذين: هذا هاتف صاحبه؛ أرقام الاستغاثة محفوظة في التطبيق.',"For rescuers: this is the owner's phone; the SOS numbers are saved in the app.")+'</span>';
 }
 
-/* ---------- flickers ---------- */
+/* ---------- signals ---------- */
 let _flickSig='';
 function renderFlickers(){
   const list=$('flickerList');const ws=state.whispers||[];
   // 1.96: same anti-flicker guard — redraw only when the log truly changes.
   const fsig=ws.length+'|'+(ws.length?ws[ws.length-1].at:'')+'|'+uiLang;
   if(fsig===_flickSig)return; _flickSig=fsig;
-  if(!ws.length){list.innerHTML='<p class="dim">'+L('لا لمعات مسجلة بعد — كل موضع تلمع فيه شبكة يُحفَظ هنا بصمت، وزرّ «سجّل لمعة هنا» يحفظ موضعك الحالي يدويًا.','No flickers recorded yet — every spot where a network flickers is saved here silently, and the Log-a-flicker button saves your current spot manually.')+'</p>';return}
+  if(!ws.length){list.innerHTML='<p class="dim">'+L('لا إشارات مسجلة بعد — كل موضع تظهر فيه إشارة شبكة يُحفَظ هنا بصمت، وزرّ «سجّل إشارة هنا» يحفظ موضعك الحالي يدويًا.','No signals recorded yet — every spot where a network signal appears is saved here silently, and the Log-a-signal button saves your current spot manually.')+'</p>';return}
   list.innerHTML='';
   ws.slice(-8).reverse().forEach(w=>{
     const d=document.createElement('div');d.className='flickRow';
-    d.innerHTML='<span>📶 '+(w.net||L('شبكة','network'))+' '+(w.dbm||'')+'dBm</span><span class="dim">'+new Date(w.at).toLocaleString()+'</span>';
-    // 1.99 (Hilal): a flicker row was display-only — now, like a saved
-    // place, tapping it opens the map at the flicker and guides to it.
+    d.innerHTML='<span>📶 '+(w.kind==='خلية جديدة'?L('خلية جديدة! ','New cell! '):'')+(w.net||L('شبكة','network'))+' '+(w.dbm||'')+'dBm</span><span class="dim">'+new Date(w.at).toLocaleString()+'</span>';
+    // 1.99 (Hilal): a signal row was display-only — now, like a saved
+    // place, tapping it opens the map at the signal and guides to it.
     d.onclick=()=>{if(w.lat&&w.lng)openMapAt(w.lat,w.lng,'w')};
     list.appendChild(d);
   });
@@ -495,7 +536,7 @@ $('btnAddPlace').onclick=()=>{
   const pl=state.places||[];pl.push({name:nm,lat:myLoc.lat,lng:myLoc.lng});
   GN&&GN.savePlaces(JSON.stringify(pl));state.places=pl;$('placeName').value='';renderPlaces();
 };
-/* 1.193 (Hilal's field report, 2026-11-27 12:43): «سجّل لمعة هنا» on the
+/* 1.193 (Hilal's field report, 2026-11-27 12:43): «سجّل إشارة هنا» on the
    home page "did not work" — the press logged (or deduped, or refused)
    in total silence, and the list it feeds lives on another page, so the
    tap showed nothing at all. The bridge now returns a code and the press
@@ -515,7 +556,7 @@ function logFlickerNow(btn){
   },450);
 }
 $('btnLogFlicker').onclick=e=>logFlickerNow(e.currentTarget);
-/* 1.194 (Hilal, 2026-11-27 12:48): the flicker-card copy of this button
+/* 1.194 (Hilal, 2026-11-27 12:48): the signal-card copy of this button
    (1.193) was removed at his order the same hour — the card carries
    «الأقرب مسافة» alone; logging stays on the home page, with feedback. */
 /* ---------- signal hunt (1.46) ---------- */
@@ -565,24 +606,31 @@ $('huntNet2').onclick=()=>{huntNet='gsm';huntSamples=[];huntBest=null;$('huntNet
 $('huntNet4').onclick=()=>{huntNet='lte';huntSamples=[];huntBest=null;$('huntNet4').classList.add('sel');$('huntNet2').classList.remove('sel');huntTick()};
 $('btnHuntBestMap').onclick=()=>{if(huntBest){closeHunt();openMapAt(huntBest.lat,huntBest.lng,'w')}};
 $('btnHuntForce').onclick=()=>{GN&&GN.openNetworkSettings()};
+/* 1.209: background first-signal / new-cell discovery toggle — the
+   watcher does the work; this button only silences or arms it. */
+let discoveryOn=true;
+function discoveryPaint(){const b=$('btnDiscovery');if(b)b.textContent=discoveryOn?L('📶 تنبيه أول إشارة في الخلفية: يعمل','📶 Background first-signal alert: on'):L('🔕 تنبيه أول إشارة في الخلفية: صامت','🔕 Background first-signal alert: muted')}
+try{if(window.GN&&GN.getDiscoveryOn)discoveryOn=!!GN.getDiscoveryOn()}catch(e){}
+$('btnDiscovery').onclick=()=>{discoveryOn=!discoveryOn;try{if(window.GN&&GN.setDiscoveryOn)GN.setDiscoveryOn(discoveryOn)}catch(e){}discoveryPaint()};
+discoveryPaint();
 $('btnNetSettings').onclick=()=>{GN&&GN.openNetworkSettings()};
 $('btnNearestFlicker').onclick=()=>{
   // 1.191: the button stopped being silent (it had scrolled to an element
   // removed in 1.154) and flew to arrowTargetObj's pick.
   // 1.195 (Hilal's field report, 2026-11-27 12:53): that pick flew him to
   // a two-day-old camp 1.14 km away while he was standing on today's
-  // flickers — arrowTargetObj prefers the closest flicker at least 30 m
+  // signals — arrowTargetObj prefers the closest signal at least 30 m
   // away (a return-target rule: never navigate to where you stand), so
-  // every flicker at his feet was invisible to it. This button's promise
+  // every signal at his feet was invisible to it. This button's promise
   // («الأقرب مسافة», his wording) is the LITERAL nearest: its own pick,
-  // and if the nearest flicker is under his feet it says so and stays.
+  // and if the nearest signal is under his feet it says so and stays.
   if(!myLoc){alert(L('موقعك لم يصل بعد — فعّل GPS وانتظر ثوانٍ حتى تظهر نقطتك، ثم اضغط من جديد','Your location has not arrived yet — turn on GPS and wait a few seconds for your dot, then press again'));return}
   const ws=state.whispers||[];
-  if(!ws.length){alert(L('لا لمعات مسجلة بعد — سجّل لمعة من الرئيسية أو امشِ حتى تلمع شبكة','No flickers recorded yet — log one from Home or walk until a network flickers'));return}
+  if(!ws.length){alert(L('لا إشارات مسجلة بعد — سجّل إشارة من الرئيسية أو امشِ حتى تظهر إشارة','No signals recorded yet — log one from Home or walk until a signal appears'));return}
   let near=null,nd=1e18;
   ws.forEach(w=>{const d=hav(myLoc.lat,myLoc.lng,w.lat,w.lng);if(d<nd){nd=d;near=w}});
   if(!near)return;
-  if(nd<30){alert(L('أنت واقف على لمعة الآن — الإشارة هنا: ','You are standing on a flicker right now — the signal is here: ')+(near.net||'')+(near.dbm!=null?' '+near.dbm+'dBm':''));return}
+  if(nd<30){alert(L('أنت واقف على إشارة الآن — الإشارة هنا: ','You are standing on a signal right now — the signal is here: ')+(near.net||'')+(near.dbm!=null?' '+near.dbm+'dBm':''));return}
   $('arrowTarget').value='w';renderArrow();
   openMapAt(near.lat,near.lng,'w');
 };
@@ -1752,7 +1800,7 @@ function updateNav(){
     // a RETURN — away beyond 25 m first, then back within 10 m.
     const arrived=arrivTick('tag:'+navTarget.lat.toFixed(5)+','+navTarget.lng.toFixed(5),dd,10,25).arrived;
     // 1.198 (Hilal's field report, 2026-11-27 17:15): the arrival tag
-    // named every target "the pin" — even a flicker he had navigated
+    // named every target "the pin" — even a signal he had navigated
     // to. It now names the target actually armed: navKind is set
     // where navigation opens (openMapAt's kind argument).
     const tag=arrived?(' <span style="color:#7dff9e;font-size:.72em;display:block">'+(journeyPin?L('✓ عند الدبوس','✓ At the pin'):(navKind==='w'?L('✓ وصلت الإشارة','✓ Arrived at the signal'):L('✓ وصلت إلى الدبوس','✓ Arrived')))+'</span>'):'';

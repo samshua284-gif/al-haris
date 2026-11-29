@@ -74,7 +74,7 @@
     <p class="dim" id="netState">…</p>
     <div class="row">
       <button class="btn" id="btnNetSettings">فتح إعدادات الشبكة (فرض 2G)</button>
-      <button class="btn" id="btnLogFlicker">سجّل لمعة هنا</button>
+      <button class="btn" id="btnLogFlicker">سجّل إشارة هنا</button>
     </div>
     <div class="row">
       <button class="btn gold grow" id="btnHunt">🎯 وضع صيد الإشارة — امشِ واتبع القوة</button>
@@ -129,7 +129,7 @@
       <button class="btn gold hidden" id="btnFallbackComposer">📩 افتحها في تطبيق الرسائل</button>
     </div>
     <div id="sosArmed" class="hidden">
-      <p class="armedText" id="sosArmHead">🔴 مُسلَّحة — أراقب الشبكة… ستطير رسالتك عند أول لمعة تغطية.</p>
+      <p class="armedText" id="sosArmHead">🔴 مُسلَّحة — أراقب الشبكة… ستطير رسالتك عند أول إشارة تغطية.</p>
       <p class="dim" id="sosArmInfo"></p>
       <button class="btn gold" id="btnComposer">📩 افتحها في تطبيق الرسائل — إرسال مضمون من هاتفك</button>
       <button class="btn danger" id="btnCancelSOS">إلغاء الاستغاثة (اضغط مطوّلًا)</button>
@@ -163,7 +163,7 @@
   <select id="arrowTarget" class="inp" style="display:none"></select>
 
   <section class="card">
-    <h2>خريطة اللمعات</h2>
+    <h2>خريطة الإشارات</h2>
     <div id="flickerList"></div>
     <button class="btn" id="btnNearestFlicker">الأقرب مسافة</button>
   </section>
@@ -264,7 +264,7 @@
     <p class="dim">كل شيء يُحفَظ على هاتفك فقط. لا حسابات ولا خوادم ولا إنترنت.</p>
   </section>
 
-  <footer class="dim center">الحارس 1.208 — مشروع مجاني لكل إنسان، في كل بلد.</footer>
+  <footer class="dim center" id="appFooter">الحارس 1.212 — مشروع مجاني لكل إنسان، في كل بلد.</footer>
 
   <section class="repoCard">
     <div class="repoTitle">مستودع المشروع على GitHub</div>
@@ -289,6 +289,10 @@
       <button class="btn grow" id="btnHuntForce">فتح إعدادات الشبكة</button>
     </div>
     <p class="dim">المؤشّر يقارن قوة آخر ثوانٍ بما قبلها على الشبكة المختارة وحدها. يقودك إلى نقطة تعمل فيها الإشارة — لا إلى البرج نفسه. القوة تتذبذب ±٥ dBm طبيعيًا، فاعتمد اتجاه المؤشّر عبر خطوات، لا قراءة واحدة.</p>
+    <div class="row">
+      <button class="btn grow" id="btnDiscovery">📶 تنبيه أول إشارة في الخلفية: يعمل</button>
+    </div>
+    <p class="dim">حين يعمل، يهتزّ هاتفك ويصلك إشعار عند عودة الإشارة بعد انقطاع — وعند ظهور خلية لم يرها هاتفك من قبل تُسجَّل «خلية جديدة» في الإشارات — ولو كان التطبيق مغلقًا.</p>
   </section>
 </main>
 <nav id="tabbar">

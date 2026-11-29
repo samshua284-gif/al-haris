@@ -77,6 +77,11 @@ public class G {
     public static boolean armed(Context c) { return p(c).getBoolean("armed", false); }
     public static boolean salawatOn(Context c) { return p(c).getBoolean("salawat_on", true); }
     public static void setSalawatOn(Context c, boolean on) { p(c).edit().putBoolean("salawat_on", on).apply(); }
+    /* 1.209: background first-signal / new-cell discovery toggle
+       (Hilal ordered the feature for himself — default ON; the hunt
+       page toggle silences it). */
+    public static boolean discoveryOn(Context c) { return p(c).getBoolean("discovery_on", true); }
+    public static void setDiscoveryOn(Context c, boolean on) { p(c).edit().putBoolean("discovery_on", on).apply(); }
     public static boolean delivered(Context c) { return p(c).getBoolean("delivered", false); }
     public static boolean safePending(Context c) { return p(c).getBoolean("safe_pending", false); }
 
@@ -372,7 +377,7 @@ public class G {
                 camp = ""; anyService = false;
             } else if (ssState == ServiceState.STATE_OUT_OF_SERVICE
                     || ssState == ServiceState.STATE_EMERGENCY_ONLY) {
-                // Neighbour dBm readings stay (they are the flicker hunt's
+                // Neighbour dBm readings stay (they are the signal hunt's
                 // value), but cached isRegistered flags must not claim
                 // service the radio itself denies.
                 anyService = false;
@@ -391,6 +396,144 @@ public class G {
             out.put("battery", batteryPct(c));
         } catch (Exception ignored) {}
         return out;
+    }
+
+    /* 1.209: the radio's own service state, mapped onto the discovery
+       state machine's vocabulary. Airplane mode is RADIO_OFF (the
+       1.173 truth: radios off is not «searching»). */
+    public static DiscoveryLogic.State serviceStateKind(Context c) {
+        try {
+            boolean airplane = android.provider.Settings.Global.getInt(c.getContentResolver(),
+                    android.provider.Settings.Global.AIRPLANE_MODE_ON, 0) != 0;
+            if (airplane) return DiscoveryLogic.State.RADIO_OFF;
+            TelephonyManager tm = (TelephonyManager) c.getSystemService(Context.TELEPHONY_SERVICE);
+            if (tm == null) return DiscoveryLogic.State.UNKNOWN;
+            ServiceState ss = tm.getServiceState();
+            if (ss == null) return DiscoveryLogic.State.UNKNOWN;
+            switch (ss.getState()) {
+                case ServiceState.STATE_IN_SERVICE: return DiscoveryLogic.State.IN_SERVICE;
+                case ServiceState.STATE_OUT_OF_SERVICE: return DiscoveryLogic.State.OUT_OF_SERVICE;
+                case ServiceState.STATE_EMERGENCY_ONLY: return DiscoveryLogic.State.EMERGENCY_ONLY;
+                case ServiceState.STATE_POWER_OFF: return DiscoveryLogic.State.RADIO_OFF;
+                default: return DiscoveryLogic.State.UNKNOWN;
+            }
+        } catch (Exception e) { return DiscoveryLogic.State.UNKNOWN; }
+    }
+
+    /* 1.209: the serving (registered/camped) cell from the same snapshot
+       source signalJson trusts — fresh callback cells when fresh, else
+       getAllCellInfo. Android's unknown-value sentinel (Integer.MAX_VALUE
+       / Long.MAX_VALUE) means ABSENT and is never written into the
+       fingerprint; a missing core cell identity makes the fingerprint
+       partial (identityValid=false) — usable for a return alert, never
+       for a new-cell claim. */
+    public static class Serving {
+        public String tech = "";
+        public String fingerprint = null;
+        public boolean identityValid = false;
+        public int dbm = 0;
+        public boolean hasDbm = false;
+    }
+
+    public static Serving servingCell(Context c) {
+        Serving s = new Serving();
+        try {
+            boolean airplane = android.provider.Settings.Global.getInt(c.getContentResolver(),
+                    android.provider.Settings.Global.AIRPLANE_MODE_ON, 0) != 0;
+            if (airplane) return s;
+            TelephonyManager tm = (TelephonyManager) c.getSystemService(Context.TELEPHONY_SERVICE);
+            if (tm == null) return s;
+            List<CellInfo> cells = null;
+            if (freshCells != null && System.currentTimeMillis() - freshAt < 120000) cells = freshCells;
+            if (cells == null) { try { cells = tm.getAllCellInfo(); } catch (Exception ignored) {} }
+            if (cells == null) return s;
+            final int NA = Integer.MAX_VALUE;
+            for (CellInfo ci : cells) {
+                if (!ci.isRegistered()) continue;
+                if (ci instanceof CellInfoLte) {
+                    android.telephony.CellIdentityLte id = ((CellInfoLte) ci).getCellIdentity();
+                    s.tech = "LTE";
+                    StringBuilder b = new StringBuilder("LTE");
+                    if (id.getCi() != NA) { b.append("|ci=").append(id.getCi()); s.identityValid = true; }
+                    if (id.getTac() != NA) b.append("|tac=").append(id.getTac());
+                    if (id.getPci() != NA) b.append("|pci=").append(id.getPci());
+                    if (id.getEarfcn() != NA) b.append("|earfcn=").append(id.getEarfcn());
+                    s.fingerprint = b.toString();
+                    int d = ((CellInfoLte) ci).getCellSignalStrength().getRsrp();
+                    if (d != NA) { s.dbm = d; s.hasDbm = true; }
+                    return s;
+                } else if (ci instanceof CellInfoGsm) {
+                    android.telephony.CellIdentityGsm id = ((CellInfoGsm) ci).getCellIdentity();
+                    s.tech = "GSM";
+                    StringBuilder b = new StringBuilder("GSM");
+                    if (id.getCid() != NA) { b.append("|cid=").append(id.getCid()); s.identityValid = true; }
+                    if (id.getLac() != NA) b.append("|lac=").append(id.getLac());
+                    if (id.getBsic() != NA) b.append("|bsic=").append(id.getBsic());
+                    if (id.getArfcn() != NA) b.append("|arfcn=").append(id.getArfcn());
+                    s.fingerprint = b.toString();
+                    int d = ((CellInfoGsm) ci).getCellSignalStrength().getDbm();
+                    if (d != NA) { s.dbm = d; s.hasDbm = true; }
+                    return s;
+                } else if (ci instanceof android.telephony.CellInfoWcdma) {
+                    android.telephony.CellIdentityWcdma id = ((android.telephony.CellInfoWcdma) ci).getCellIdentity();
+                    s.tech = "WCDMA";
+                    StringBuilder b = new StringBuilder("WCDMA");
+                    if (id.getCid() != NA) { b.append("|cid=").append(id.getCid()); s.identityValid = true; }
+                    if (id.getLac() != NA) b.append("|lac=").append(id.getLac());
+                    if (id.getPsc() != NA) b.append("|psc=").append(id.getPsc());
+                    if (id.getUarfcn() != NA) b.append("|uarfcn=").append(id.getUarfcn());
+                    s.fingerprint = b.toString();
+                    int d = ((android.telephony.CellInfoWcdma) ci).getCellSignalStrength().getDbm();
+                    if (d != NA) { s.dbm = d; s.hasDbm = true; }
+                    return s;
+                } else if (ci instanceof android.telephony.CellInfoNr) {
+                    android.telephony.CellIdentityNr id = (android.telephony.CellIdentityNr) ((android.telephony.CellInfoNr) ci).getCellIdentity();
+                    s.tech = "NR";
+                    StringBuilder b = new StringBuilder("NR");
+                    long nci = id.getNci();
+                    if (nci != Long.MAX_VALUE && nci >= 0) { b.append("|nci=").append(nci); s.identityValid = true; }
+                    if (id.getTac() != NA) b.append("|tac=").append(id.getTac());
+                    if (id.getPci() != NA) b.append("|pci=").append(id.getPci());
+                    if (id.getNrarfcn() != NA) b.append("|nrarfcn=").append(id.getNrarfcn());
+                    s.fingerprint = b.toString();
+                    int d = ((android.telephony.CellInfoNr) ci).getCellSignalStrength().getDbm();
+                    if (d != NA) { s.dbm = d; s.hasDbm = true; }
+                    return s;
+                }
+            }
+        } catch (Exception ignored) {}
+        return s;
+    }
+
+    /* 1.209: the camped network's own reading first, else the strongest
+       across all networks — the 1.180 rule, factored out of logWhisperEx
+       so the discovery alert/record reads the signal the SAME way the
+       signal log does. Returns {net, dbm} or null when no reading
+       exists at all (absence stays absent). */
+    public static JSONObject campedReading(JSONObject sig) {
+        try {
+            JSONObject lte = sig.optJSONObject("lte"), gsm = sig.optJSONObject("gsm");
+            JSONObject nr = sig.optJSONObject("nr"), wcdma = sig.optJSONObject("wcdma");
+            String camp = sig.optString("camp", "");
+            JSONObject camped = "2G".equals(camp) ? gsm : "3G".equals(camp) ? wcdma
+                    : "5G".equals(camp) ? nr : "4G".equals(camp) ? lte : null;
+            JSONObject pick = null; String pickNet = null;
+            if (camped != null && camped.has("dbm")) { pick = camped; pickNet = camp; }
+            else {
+                JSONObject[] all = { lte, nr, wcdma, gsm };
+                String[] names = { "4G", "5G", "3G", "2G" };
+                int bestDbm = Integer.MIN_VALUE;
+                for (int i = 0; i < all.length; i++) {
+                    if (all[i] != null && all[i].has("dbm") && all[i].optInt("dbm") > bestDbm) {
+                        bestDbm = all[i].optInt("dbm"); pick = all[i]; pickNet = names[i];
+                    }
+                }
+            }
+            if (pick == null) return null;
+            JSONObject out = new JSONObject();
+            out.put("net", pickNet); out.put("dbm", pick.optInt("dbm"));
+            return out;
+        } catch (Exception e) { return null; }
     }
 
     public static boolean hasService(Context c) {
@@ -537,12 +680,23 @@ public class G {
                      .putLong("delivered_at", System.currentTimeMillis()).apply();
         } else {
             // The carrier says it did not arrive: clear sent_at so the next
-            // flicker re-fires at once instead of waiting out the 3 minutes.
+            // signal re-fires at once instead of waiting out the 3 minutes.
             sp.edit().putLong("sent_at", 0).apply();
         }
     }
 
-    /** Silent log of every spot where signal was glimpsed. */
+    /* 1.211: the auto-log kind was renamed to «إشارة» at Hilal's order.
+       Entries already stored on phones carry the previous spelling; both
+       spellings are the SAME category everywhere below (accuracy gate,
+       dedupe), and the previous spelling survives only in this check. */
+    static boolean isAutoKind(String kind) {
+        return "إشارة".equals(kind) || "لمعة".equals(kind);
+    }
+    static boolean kindsMatch(String a, String b) {
+        return a.equals(b) || (isAutoKind(a) && isAutoKind(b));
+    }
+
+    /** Silent log of every spot where a signal was seen. */
     public static boolean logWhisper(Context c, String kind) {
         int r = logWhisperEx(c, kind);
         return r == 0 || r == 1;
@@ -554,17 +708,29 @@ public class G {
        Codes: 0 = added, 1 = duplicate of the newest (<60 s, ~30 m, same
        network), 2 = no location fix yet, 3 = error, 4 = auto-gate refusal. */
     public static int logWhisperEx(Context c, String kind) {
+        return logWhisperEx(c, kind, null, null);
+    }
+
+    /* 1.209: a NEW_CELL discovery entry — same accuracy gate as «إشارة»,
+       and the entry carries the serving cell's fingerprint and raw
+       technology so the discovery stays auditable. Return codes are
+       logWhisperEx's (4 = gate refusal: the caller keeps it pending). */
+    public static int logNewCell(Context c, String fingerprint, String tech) {
+        return logWhisperEx(c, "خلية جديدة", fingerprint, tech);
+    }
+
+    public static int logWhisperEx(Context c, String kind, String fingerprint, String tech) {
         try {
             Location l = lastFix(c);
             if (l == null) return 2;
-            /* 1.179 (Hilal's bound, 2026-11-25): an auto flicker is planted
+            /* 1.179 (Hilal's bound, 2026-11-25): an auto signal is planted
                only from a fix accurate to 300 m and no older than 10
                minutes. Last night a network guess planted a pin ~300 m
                from where he truly stood, on a compound he never entered —
                the signal was real, the pin was the guess. Returns false
                when the gate refuses, so the watcher can retry while the
                service lasts and a better fix arrives. */
-            if ("لمعة".equals(kind)) {
+            if (isAutoKind(kind) || "خلية جديدة".equals(kind)) {
                 float gAcc = l.hasAccuracy() ? l.getAccuracy() : 9999f;
                 long gAge = System.currentTimeMillis() - l.getTime();
                 if (gAcc > 300f || gAge > 600000L) return 4;
@@ -576,32 +742,19 @@ public class G {
             w.put("acc", l.hasAccuracy() ? (int) l.getAccuracy() : -1);
             /* 1.180 (Hilal: «اجعله يعمل على جميع الشبكات وخاصة 2G»): the
                planter used to read only the LTE and GSM slots, LTE first —
-               a flicker caught while camped on 3G or 5G was logged with no
+               a signal caught while camped on 3G or 5G was logged with no
                network and no dBm at all (his «شبكة dBm» row of 06:17), and
                a faint LTE neighbour could mask the strong 2G he was
                actually camped on. Now the CAMPED network's own reading is
                recorded first; if it has none, the strongest reading across
                all four networks wins; if no reading exists at all, the
                camped network's name is still recorded. */
-            JSONObject lte = sig.optJSONObject("lte"), gsm = sig.optJSONObject("gsm");
-            JSONObject nr = sig.optJSONObject("nr"), wcdma = sig.optJSONObject("wcdma");
             String camp = sig.optString("camp", "");
-            JSONObject camped = "2G".equals(camp) ? gsm : "3G".equals(camp) ? wcdma
-                    : "5G".equals(camp) ? nr : "4G".equals(camp) ? lte : null;
-            JSONObject pick = null; String pickNet = null;
-            if (camped != null && camped.has("dbm")) { pick = camped; pickNet = camp; }
-            else {
-                JSONObject[] all = { lte, nr, wcdma, gsm };
-                String[] names = { "4G", "5G", "3G", "2G" };
-                int bestDbm = Integer.MIN_VALUE;
-                for (int i = 0; i < all.length; i++) {
-                    if (all[i] != null && all[i].has("dbm") && all[i].optInt("dbm") > bestDbm) {
-                        bestDbm = all[i].optInt("dbm"); pick = all[i]; pickNet = names[i];
-                    }
-                }
-            }
-            if (pick != null) { w.put("net", pickNet); w.put("dbm", pick.optInt("dbm")); }
+            JSONObject cr = campedReading(sig);
+            if (cr != null) { w.put("net", cr.optString("net")); w.put("dbm", cr.optInt("dbm")); }
             else if (!camp.isEmpty()) { w.put("net", camp); }
+            if (fingerprint != null) w.put("fp", fingerprint);
+            if (tech != null) w.put("tech", tech);
             JSONArray arr = new JSONArray(sp(c).getString("whispers", "[]"));
             // Dedupe (1.35): skip a sample that repeats the newest one within 60 s
             // and ~30 m with the same network — service callbacks can fire together.
@@ -611,6 +764,7 @@ public class G {
                         && System.currentTimeMillis() - last.optLong("at") < 60000
                         && Math.abs(last.optDouble("lat") - l.getLatitude()) < 0.0003
                         && Math.abs(last.optDouble("lng") - l.getLongitude()) < 0.0003
+                        && kindsMatch(last.optString("kind"), kind)
                         && last.optString("net").equals(w.optString("net"))) return 1;
             }
             arr.put(w);

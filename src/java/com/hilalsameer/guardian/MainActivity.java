@@ -59,7 +59,7 @@ public class MainActivity extends Activity {
         @Override public void onLocationChanged(Location l) {
             G.saveFix(MainActivity.this, l);
             /* 1.181: push THIS fix, not the cached one. Since 1.179
-               saveFix keeps the BEST fix for the flicker/record cache
+               saveFix keeps the BEST fix for the signal/record cache
                and refuses merely-newer ones — but pushLoc() read that
                same cache, so while walking, every live fix with
                slightly worse accuracy than the cached best was
@@ -418,7 +418,7 @@ public class MainActivity extends Activity {
             dsKind = safe ? "safe" : "sos";
             dsExpected = expected; dsArrived = 0; dsActive = true;
             // A stale safe_pending from the retired bow is superseded by
-            // this very press — the all-clear no longer waits for a flicker.
+            // this very press — the all-clear no longer waits for a signal.
             if (safe) G.p(this).edit().putBoolean("safe_pending", false).apply();
             dsHandler.postDelayed(dsTimeout, 45000);
             return "sending";
@@ -428,6 +428,9 @@ public class MainActivity extends Activity {
     public class Bridge {
         @JavascriptInterface public String getSignal() { return G.signalJson(MainActivity.this).toString(); }
         @JavascriptInterface public void setSalawatOn(boolean on) { G.setSalawatOn(MainActivity.this, on); }
+        /* 1.209: the hunt page's background-discovery toggle. */
+        @JavascriptInterface public void setDiscoveryOn(boolean on) { G.setDiscoveryOn(MainActivity.this, on); }
+        @JavascriptInterface public boolean getDiscoveryOn() { return G.discoveryOn(MainActivity.this); }
         /* 1.138: the UI language, shared with the WatchService so its
            persistent notification speaks the same language. */
         @JavascriptInterface public void setUiLang(String l) {
@@ -535,7 +538,7 @@ public class MainActivity extends Activity {
             // 1.204: a cancel press now ONLY cancels. The retired bow used
             // to queue «أنا بخير» here (safe_pending, if the SOS had been
             // delivered or merely sent — 1.50) and fire it automatically
-            // at the next flicker via tryFire. Under Hilal's reopened
+            // at the next signal via tryFire. Under Hilal's reopened
             // spec — one message, at the press only, never automatically —
             // the all-clear is sent solely by its own button (pressSafe),
             // so nothing is queued and nothing is fired from here.
