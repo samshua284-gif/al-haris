@@ -536,6 +536,96 @@ public class G {
         } catch (Exception e) { return null; }
     }
 
+    /* 1.218: the signal log's generation label for a radio-access
+       technology — the ONE mapping, used by BOTH the discovery alert
+       and the discovery log entry, so a single event can never be
+       named two ways (field report 2026-11-29: the alert said «GSM»
+       while the log could only ever say «2G»). */
+    public static String netLabel(String ratTech) {
+        if ("GSM".equals(ratTech)) return "2G";
+        if ("WCDMA".equals(ratTech)) return "3G";
+        if ("LTE".equals(ratTech)) return "4G";
+        if ("NR".equals(ratTech)) return "5G";
+        return "";
+    }
+
+    /* 1.218: a discovery event (signal return / new cell) logged from
+       the SAME serving-cell sample that produced its alert — same
+       technology (in the log's generation label), same dBm, the
+       event's own timestamp. Before 1.218 the return path logged
+       NOTHING: the only entries near a return came from the legacy
+       generic samplers (the watch tick / the service-state listener),
+       which re-read signalJson at their own moment and record the
+       BEST reading per network across every cell in the snapshot —
+       a different sample from the serving cell the alert read, so
+       the log disagreed with the alert about the same event (field
+       report 2026-11-29 13:08: alert «GSM -113», log «2G -89»).
+       Gate and return codes are logWhisperEx's (4 = gate refusal:
+       the caller keeps the event pending and retries).
+       Dedup, two cases against the newest entry at ~the same spot:
+       - the event's OWN entry already stands (it carries «tech») and
+         this call re-plants the same event -> 1 (duplicate);
+       - a GENERIC auto entry (no «tech») planted for this same
+         return moments before the (possibly deferred) discovery
+         decision -> it is corrected in place to the event sample,
+         so the return is recorded exactly once, faithfully. */
+    public static int logDiscoveryEvent(Context c, String kind, String fingerprint,
+                                        String ratTech, int dbm, boolean hasDbm, long eventAt) {
+        try {
+            Location l = lastFix(c);
+            if (l == null) return 2;
+            float gAcc = l.hasAccuracy() ? l.getAccuracy() : 9999f;
+            long gAge = System.currentTimeMillis() - l.getTime();
+            if (gAcc > 300f || gAge > 600000L) return 4;
+            JSONObject w = new JSONObject();
+            w.put("lat", l.getLatitude()); w.put("lng", l.getLongitude());
+            w.put("at", eventAt); w.put("kind", kind);
+            w.put("acc", l.hasAccuracy() ? (int) l.getAccuracy() : -1);
+            String lab = netLabel(ratTech);
+            if (hasDbm && !lab.isEmpty()) {
+                w.put("net", lab); w.put("dbm", dbm);
+            } else {
+                // The event sample carries no strength of its own:
+                // fall back to the log's traditional reading for the
+                // network/strength fields only — absence stays absent.
+                JSONObject sig = signalJson(c);
+                String camp = sig.optString("camp", "");
+                JSONObject cr = campedReading(sig);
+                if (cr != null) { w.put("net", cr.optString("net")); w.put("dbm", cr.optInt("dbm")); }
+                else if (!camp.isEmpty()) { w.put("net", camp); }
+            }
+            if (ratTech != null && !ratTech.isEmpty()) w.put("tech", ratTech);
+            if (fingerprint != null) w.put("fp", fingerprint);
+            JSONArray arr = new JSONArray(sp(c).getString("whispers", "[]"));
+            if (arr.length() > 0) {
+                JSONObject last = arr.optJSONObject(arr.length() - 1);
+                if (last != null
+                        && Math.abs(last.optDouble("lat") - l.getLatitude()) < 0.0003
+                        && Math.abs(last.optDouble("lng") - l.getLongitude()) < 0.0003) {
+                    long now = System.currentTimeMillis();
+                    if (last.has("tech") && kindsMatch(last.optString("kind"), kind)
+                            && last.optString("net").equals(w.optString("net"))
+                            && now - last.optLong("at") < 60000) return 1;
+                    if (isAutoKind(kind) && isAutoKind(last.optString("kind")) && !last.has("tech")
+                            && last.optLong("at") >= eventAt - 5000 && last.optLong("at") <= now + 5000) {
+                        if (w.has("net")) last.put("net", w.optString("net")); else last.remove("net");
+                        if (w.has("dbm")) last.put("dbm", w.optInt("dbm")); else last.remove("dbm");
+                        last.put("at", eventAt);
+                        if (w.has("tech")) last.put("tech", w.optString("tech"));
+                        if (fingerprint != null) last.put("fp", fingerprint);
+                        arr.put(arr.length() - 1, last);
+                        sp(c).edit().putString("whispers", arr.toString()).apply();
+                        return 0;
+                    }
+                }
+            }
+            arr.put(w);
+            while (arr.length() > 300) arr.remove(0);
+            sp(c).edit().putString("whispers", arr.toString()).apply();
+            return 0;
+        } catch (Exception ignored) { return 3; }
+    }
+
     public static boolean hasService(Context c) {
         try { return signalJson(c).optBoolean("service", false); }
         catch (Exception e) { return false; }

@@ -33,9 +33,18 @@ public class WatchService extends Service {
     private long whisperPendingSince = 0;
     /* 1.209: a NEW_CELL discovery whose log entry the accuracy gate
        refused stays pending like a signal — retried on later ticks so
-       the pin is planted by the first good fix, never a guessed one. */
+       the pin is planted by the first good fix, never a guessed one.
+       1.218: the pending slot now carries the WHOLE discovery event
+       (kind, fingerprint, technology, dBm, event time) for BOTH event
+       kinds — a signal return is logged from the same sample as its
+       alert, and a gate refusal keeps that sample pending instead of
+       letting a generic re-sample stand in for the event. */
+    private String discoveryPendingKind = null;
     private String discoveryPendingFp = null;
     private String discoveryPendingTech = null;
+    private int discoveryPendingDbm = 0;
+    private boolean discoveryPendingHasDbm = false;
+    private long discoveryPendingAt = 0;
     private long discoveryPendingSince = 0;
     /* 1.216: the discovery alert is event-driven — a service-state
        listener (registered in onCreate) posts discoveryTick() the
@@ -145,14 +154,31 @@ public class WatchService extends Service {
             DiscoveryLogic.Event ev = dl.tick(st,
                 sv != null ? sv.fingerprint : null, sv != null && sv.identityValid);
             saveLogic(dl);
-            if (st == DiscoveryLogic.State.IN_SERVICE && discoveryPendingFp != null) plantPendingDiscovery();
+            if (st == DiscoveryLogic.State.IN_SERVICE && discoveryPendingKind != null) plantPendingDiscovery();
             if (ev == DiscoveryLogic.Event.SIGNAL_RETURN) {
                 alertDiscovery(false, sv);
+                /* 1.218: the return is LOGGED from the same sample
+                   that produced the alert — before 1.218 this branch
+                   wrote nothing, and the log's nearest entry was a
+                   legacy generic re-sample that disagreed with the
+                   alert (field report 2026-11-29 13:08). */
+                discoveryPendingKind = "إشارة";
+                discoveryPendingFp = sv != null ? sv.fingerprint : null;
+                discoveryPendingTech = sv != null ? sv.tech : null;
+                discoveryPendingDbm = sv != null ? sv.dbm : 0;
+                discoveryPendingHasDbm = sv != null && sv.hasDbm;
+                discoveryPendingAt = System.currentTimeMillis();
+                discoveryPendingSince = discoveryPendingAt;
+                plantPendingDiscovery();
             } else if (ev == DiscoveryLogic.Event.NEW_CELL && sv != null) {
                 alertDiscovery(true, sv);
+                discoveryPendingKind = "خلية جديدة";
                 discoveryPendingFp = sv.fingerprint;
                 discoveryPendingTech = sv.tech;
-                discoveryPendingSince = System.currentTimeMillis();
+                discoveryPendingDbm = sv.dbm;
+                discoveryPendingHasDbm = sv.hasDbm;
+                discoveryPendingAt = System.currentTimeMillis();
+                discoveryPendingSince = discoveryPendingAt;
                 plantPendingDiscovery();
             }
         } catch (Exception ignored) {}
@@ -215,11 +241,21 @@ public class WatchService extends Service {
     }
 
     private void plantPendingDiscovery() {
-        int r = G.logNewCell(this, discoveryPendingFp, discoveryPendingTech);
-        if (r == 0 || r == 1) { discoveryPendingFp = null; discoveryPendingTech = null; }
+        int r = G.logDiscoveryEvent(this, discoveryPendingKind, discoveryPendingFp,
+            discoveryPendingTech, discoveryPendingDbm, discoveryPendingHasDbm, discoveryPendingAt);
+        if (r == 0 || r == 1) { clearDiscoveryPending(); }
         else if (System.currentTimeMillis() - discoveryPendingSince > 900000L) {
-            discoveryPendingFp = null; discoveryPendingTech = null;
+            clearDiscoveryPending();
         }
+    }
+
+    private void clearDiscoveryPending() {
+        discoveryPendingKind = null;
+        discoveryPendingFp = null;
+        discoveryPendingTech = null;
+        discoveryPendingDbm = 0;
+        discoveryPendingHasDbm = false;
+        discoveryPendingAt = 0;
     }
 
     /* The pocket alert: vibration + a high-importance notification on
@@ -230,7 +266,12 @@ public class WatchService extends Service {
         try {
             String detail = "";
             if (sv != null && sv.tech != null && !sv.tech.isEmpty()) {
-                detail = " — " + sv.tech + (sv.hasDbm ? " " + sv.dbm + " dBm" : "");
+                /* 1.218: the alert names the technology with the log's
+                   generation label (G.netLabel) — one event, one name
+                   in the alert and in the signal map alike. */
+                String lab = G.netLabel(sv.tech);
+                if (lab.isEmpty()) lab = sv.tech;
+                detail = " — " + lab + (sv.hasDbm ? " " + sv.dbm + " dBm" : "");
             }
             String text = en()
                 ? (newCell ? "📶 New cell discovered!" : "📶 Signal is back") + detail
