@@ -656,6 +656,15 @@ public class MainActivity extends Activity {
             } catch (Exception e) { /* clipboard unavailable */ }
         }
 
+        /* 1.217: generic clipboard for the web layer — a saved place's
+           coordinates today; the repo link keeps its own method above. */
+        @JavascriptInterface public void copyText(String text) {
+            try {
+                ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+                if (cm != null && text != null) cm.setPrimaryClip(ClipData.newPlainText("al-haris", text));
+            } catch (Exception e) { /* clipboard unavailable */ }
+        }
+
         /* ---------- offline map packs ---------- */
 
         @JavascriptInterface public String packInfo(double lat, double lng, int radiusKm) {

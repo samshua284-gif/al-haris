@@ -90,7 +90,7 @@ function applyStaticLang(){
    1.143, so the exact-match walker missed it at every version bump and
    the footer never translated. The walker skips #appFooter (above) and
    footerPaint owns its text in both languages. */
-const APP_VERSION='1.216';
+const APP_VERSION='1.217';
 function footerPaint(){const f=$('appFooter');if(f)f.textContent=L('الحارس ','The Guardian ')+APP_VERSION+L(' — مشروع مجاني لكل إنسان، في كل بلد.',' — a free project for every human, in every country.')}
 function localizeStyle(st){
   if(uiLang!=='en'||!st)return st;
@@ -200,6 +200,24 @@ function hav(a,b,c,d){const R=6371000,t=Math.PI/180;const x=(c-a)*t,y=(d-b)*t;co
 function brg(a,b,c,d){const t=Math.PI/180;const y=Math.sin((d-b)*t)*Math.cos(c*t);const x=Math.cos(a*t)*Math.sin(c*t)-Math.sin(a*t)*Math.cos(c*t)*Math.cos((d-b)*t);return (Math.atan2(y,x)/t+360)%360}
 function fmtDist(m){if(m==null||!isFinite(m))return '—';return m>=1000?(m/1000).toFixed(1)+L(' كم',' km'):Math.round(m)+L(' م',' m')}
 function chipDist(m){return m<1000?Math.round(m/5)*5+L(' م',' m'):(m<10000?(m/1000).toFixed(2)+L(' كم',' km'):fmtDist(m))}
+/* 1.217: a saved place's coordinates as paste-ready plain text —
+   decimal degrees at 6dp, "lat, lng" (WhatsApp / any maps app).
+   Formats the STORED values; nothing is re-measured. */
+function fmtCoords(lat,lng){return Number(lat).toFixed(6)+', '+Number(lng).toFixed(6)}
+/* 1.217: the toast helper the repo-link copy (1.144) already calls —
+   it was never defined, so that feedback silently threw. Defined
+   once here: a single pill that shows, then fades. The element is
+   created at call time, so nothing new sits in index.html. */
+let _toastTimer=null;
+function toast(msg){
+  let t=$('toast');
+  if(!t){t=document.createElement('div');t.id='toast';
+    t.style.cssText='position:fixed;left:50%;bottom:86px;transform:translateX(-50%);background:rgba(10,15,26,.96);color:#f2e9d8;border:1px solid rgba(232,184,75,.45);border-radius:999px;padding:9px 18px;font-size:14px;z-index:999;max-width:88vw;text-align:center;opacity:0;transition:opacity .25s ease;pointer-events:none';
+    document.body.appendChild(t)}
+  t.textContent=msg;t.style.opacity='1';
+  if(_toastTimer)clearTimeout(_toastTimer);
+  _toastTimer=setTimeout(()=>{t.style.opacity='0'},2200);
+}
 
 /* ---------- places & arrow ---------- */
 function renderHome(){
@@ -220,7 +238,10 @@ function renderHome(){
     };
     const del=document.createElement('button');del.textContent=L('حذف','Delete');
     del.onclick=()=>{pl.splice(i,1);GN&&GN.savePlaces(JSON.stringify(pl));state.places=pl;renderPlaces();renderArrow()};
-    d.appendChild(ren);d.appendChild(del);hp.appendChild(d)})}
+    /* 1.217 (Hilal): copy this place's pin coordinates, paste-ready. */
+    const cpy=document.createElement('button');cpy.textContent=L('نسخ الإحداثيات','Copy coordinates');cpy.className='ren';
+    cpy.onclick=()=>{if(GN&&GN.copyText)GN.copyText(fmtCoords(p.lat,p.lng));toast(L('نُسخت إحداثيات {name}','Coordinates of {name} copied').replace('{name}',p.name))};
+    d.appendChild(ren);d.appendChild(del);d.appendChild(cpy);hp.appendChild(d)})}
   }
   renderHomeArrow();
 }
