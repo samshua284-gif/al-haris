@@ -285,6 +285,9 @@ public class MainActivity extends Activity {
     @Override protected void onResume() {
         super.onResume();
         G.setUiAlive(this, true);
+        /* 1.219: the UI is back, so the watcher/UI hold the salawat again —
+           cancel any alarm armed at swipe time (no parallel chain). */
+        G.cancelSalawatAlarm(this);
         try {
             if (smgr == null) {
                 smgr = (SensorManager) getSystemService(Context.SENSOR_SERVICE);

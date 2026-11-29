@@ -438,10 +438,18 @@ public class WatchService extends Service {
        the app has been swiped away (field report 2026-11-29: the alert
        only arrived while the app was still in Recents). With the
        discovery toggle OFF, the 1.111 behavior is fully preserved:
-       swipe-away still stops the watch unless SOS state needs it. */
+       swipe-away still stops the watch unless SOS state needs it.
+       1.219: the salawat alarm is armed on EVERY swipe, whatever the
+       keep-alive outcome — since 1.214 the watcher usually survives a
+       swipe, and when the system later kills the swiped process silently
+       (no callbacks) an unarmed alarm leaves nothing behind and the
+       salawat never sounds (field report 2026-11-29). Alarm and watcher
+       arbitrate through the shared salawatLast stamp, the watcher cancels
+       the alarm when it (re)starts, and the UI cancels it on resume, so
+       the two never run as parallel chains. */
     @Override public void onTaskRemoved(Intent rootIntent) {
+        if (G.salawatOn(this)) G.scheduleSalawatAlarm(this);
         if (!G.armed(this) && !G.safePending(this) && !G.discoveryOn(this)) {
-            if (G.salawatOn(this)) G.scheduleSalawatAlarm(this);
             stopForeground(true);
             stopSelf();
         }
