@@ -37,6 +37,26 @@ public class WatchService extends Service {
     private String discoveryPendingFp = null;
     private String discoveryPendingTech = null;
     private long discoveryPendingSince = 0;
+    /* 1.216: the discovery alert is event-driven — a service-state
+       listener (registered in onCreate) posts discoveryTick() the
+       moment the radio reports a change, instead of the alert waiting
+       for the next 8 s / 30 s poll. The poll stays as backstop. */
+    private android.telephony.TelephonyCallback discoveryCb;
+    private PhoneStateListener discoveryPsl;
+    private final Runnable discoveryTickTask = new Runnable() {
+        @Override public void run() { discoveryTick(); }
+    };
+    /* 1.216: identity deferral. When service returns but the serving
+       cell's identity is not yet decision-grade, the decision is
+       deferred ONCE by 3 s (see discoveryTick) — at most one deferral
+       may be pending, and only for the return currently observed. */
+    private boolean discoveryDeferPending = false;
+    private final Runnable discoveryDeferredTick = new Runnable() {
+        @Override public void run() {
+            discoveryDeferPending = false;
+            discoveryTick(true);
+        }
+    };
 
     private final LocationListener locListener = new LocationListener() {
         @Override public void onLocationChanged(Location l) { G.saveFix(WatchService.this, l); }
@@ -86,12 +106,42 @@ public class WatchService extends Service {
             .apply();
     }
 
-    private void discoveryTick() {
+    private void discoveryTick() { discoveryTick(false); }
+
+    /* deferredDecision=true marks the single confirmation pass after
+       an identity deferral: it decides with whatever identity exists
+       by then and may not defer again. */
+    private void discoveryTick(boolean deferredDecision) {
         try {
             DiscoveryLogic.State st = G.serviceStateKind(this);
             DiscoveryLogic dl = loadLogic();
-            if (!G.discoveryOn(this)) { dl.prime(st); saveLogic(dl); return; }
+            if (!G.discoveryOn(this)) { cancelDiscoveryDeferral(); dl.prime(st); saveLogic(dl); return; }
             G.Serving sv = st == DiscoveryLogic.State.IN_SERVICE ? G.servingCell(this) : null;
+            if (st != DiscoveryLogic.State.IN_SERVICE) {
+                // Service is (still) away: a pending deferral is moot —
+                // cancel it and let the machine record the outage below.
+                cancelDiscoveryDeferral();
+            } else if (!deferredDecision && dl.sawOutage() && !dl.inStretch()
+                    && (sv == null || !sv.identityValid || sv.fingerprint == null)) {
+                // 1.216: a fresh return, but the serving identity is
+                // not decision-grade yet (the radio often reports
+                // service a moment before the cell identity is
+                // readable). Deciding now would misreport a brand-new
+                // cell as a plain return and lose it, so the decision
+                // waits ONE 3 s beat for a confirmation read; nothing
+                // is persisted meanwhile, so the machine keeps holding
+                // the armed outage. If a deferral is already pending
+                // for this same return, stand down — it will decide.
+                if (!discoveryDeferPending) {
+                    discoveryDeferPending = true;
+                    h.postDelayed(discoveryDeferredTick, 3000);
+                }
+                return;
+            } else {
+                // A decision is made below, so any pending
+                // confirmation for this return is moot.
+                cancelDiscoveryDeferral();
+            }
             DiscoveryLogic.Event ev = dl.tick(st,
                 sv != null ? sv.fingerprint : null, sv != null && sv.identityValid);
             saveLogic(dl);
@@ -104,6 +154,62 @@ public class WatchService extends Service {
                 discoveryPendingTech = sv.tech;
                 discoveryPendingSince = System.currentTimeMillis();
                 plantPendingDiscovery();
+            }
+        } catch (Exception ignored) {}
+    }
+
+    private void cancelDiscoveryDeferral() {
+        if (discoveryDeferPending) {
+            discoveryDeferPending = false;
+            h.removeCallbacks(discoveryDeferredTick);
+        }
+    }
+
+    /* 1.216: service-state listener — the event-driven trigger for
+       discoveryTick. API 31+ uses TelephonyCallback (the idiom G's
+       FreshCb/LiveCb established); older APIs use PhoneStateListener.
+       The callback is only a doorbell: the tick itself is posted to
+       the service's main-looper Handler, so every discoveryTick —
+       from listener, poll or deferral — executes on the main thread,
+       serialized; together with the state machine's one-event-per-
+       stretch rule, listener + poll can never double-fire. */
+    private class DiscoveryCb extends android.telephony.TelephonyCallback
+            implements android.telephony.TelephonyCallback.ServiceStateListener {
+        @Override public void onServiceStateChanged(ServiceState ss) {
+            h.post(discoveryTickTask);
+        }
+    }
+
+    private void registerDiscoveryListener() {
+        try {
+            TelephonyManager tm = (TelephonyManager) getSystemService(TELEPHONY_SERVICE);
+            if (tm == null) return;
+            if (Build.VERSION.SDK_INT >= 31) {
+                discoveryCb = new DiscoveryCb();
+                tm.registerTelephonyCallback(getMainExecutor(), discoveryCb);
+            } else {
+                discoveryPsl = new PhoneStateListener() {
+                    @Override public void onServiceStateChanged(ServiceState ss) {
+                        h.post(discoveryTickTask);
+                    }
+                };
+                tm.listen(discoveryPsl, PhoneStateListener.LISTEN_SERVICE_STATE);
+            }
+        } catch (Exception ignored) {}
+    }
+
+    private void unregisterDiscoveryListener() {
+        try {
+            TelephonyManager tm = (TelephonyManager) getSystemService(TELEPHONY_SERVICE);
+            if (tm == null) return;
+            if (Build.VERSION.SDK_INT >= 31) {
+                if (discoveryCb != null) {
+                    tm.unregisterTelephonyCallback(discoveryCb);
+                    discoveryCb = null;
+                }
+            } else if (discoveryPsl != null) {
+                tm.listen(discoveryPsl, PhoneStateListener.LISTEN_NONE);
+                discoveryPsl = null;
             }
         } catch (Exception ignored) {}
     }
@@ -136,7 +242,7 @@ public class WatchService extends Service {
             } catch (Exception ignored) {}
             PendingIntent pi = PendingIntent.getActivity(this, 9,
                 new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE);
-            Notification n = new Notification.Builder(this, "discovery")
+            Notification n = new Notification.Builder(this, "discovery3")
                 .setContentTitle(en() ? "The Guardian" : "الحارس")
                 .setContentText(text)
                 .setSmallIcon(android.R.drawable.ic_menu_mylocation)
@@ -210,6 +316,7 @@ public class WatchService extends Service {
                 }
             }, PhoneStateListener.LISTEN_SERVICE_STATE);
         } catch (Exception ignored) {}
+        registerDiscoveryListener();
         h.post(tick);
     }
 
@@ -219,12 +326,34 @@ public class WatchService extends Service {
             nm.createNotificationChannel(new NotificationChannel(
                 "guard", "الحارس", NotificationManager.IMPORTANCE_LOW));
             // 1.209: discovery alerts get their own audible channel.
-            NotificationChannel disc = new NotificationChannel(
-                "discovery", en() ? "Signal discovery" : "اكتشاف الإشارة",
-                NotificationManager.IMPORTANCE_HIGH);
-            disc.enableVibration(true);
-            disc.setVibrationPattern(new long[]{0, 300, 120, 300, 120, 600});
-            nm.createNotificationChannel(disc);
+            // 1.213: that channel never set a sound, so it played the
+            // short faint default tone (field report: «صوت الاشعار خفيفه
+            // جدأ»). Notification channels are immutable once created,
+            // so the loud configuration ships on a NEW id ("discovery2")
+            // and the orphaned quiet channel is deleted.
+            // 1.214: the alarm-stream tone was judged annoying in the
+            // field («الاشعار مزعج») — Hilal ordered a tone lasting
+            // exactly 5 seconds. "discovery3" therefore carries the
+            // bundled chime (res/raw/disc_tone.wav, exactly 5.000 s)
+            // on the notification stream, and both earlier channels
+            // are deleted.
+            try { nm.deleteNotificationChannel("discovery"); } catch (Exception ignored) {}
+            try { nm.deleteNotificationChannel("discovery2"); } catch (Exception ignored) {}
+            try {
+                NotificationChannel disc = new NotificationChannel(
+                    "discovery3", en() ? "Signal discovery" : "اكتشاف الإشارة",
+                    NotificationManager.IMPORTANCE_HIGH);
+                disc.enableVibration(true);
+                disc.setVibrationPattern(new long[]{0, 300, 120, 300, 120, 600});
+                android.net.Uri snd = android.net.Uri.parse(
+                    "android.resource://" + getPackageName() + "/" + R.raw.disc_tone);
+                android.media.AudioAttributes aa = new android.media.AudioAttributes.Builder()
+                    .setUsage(android.media.AudioAttributes.USAGE_NOTIFICATION)
+                    .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build();
+                disc.setSound(snd, aa);
+                nm.createNotificationChannel(disc);
+            } catch (Exception ignored) {}
         }
     }
 
@@ -262,9 +391,15 @@ public class WatchService extends Service {
        too (Hilal's order) — unless an SOS state needs the watcher, which
        outranks tidiness. The salawat hands over to alarm mode so it still
        arrives with no permanent background presence. Pressing Home or
-       locking the screen does NOT fire this: the watch stays, as before. */
+       locking the screen does NOT fire this: the watch stays, as before.
+       1.214: background signal discovery (1.209) joins the keep-alive
+       reasons — the discovery alert must be able to arrive exactly when
+       the app has been swiped away (field report 2026-11-29: the alert
+       only arrived while the app was still in Recents). With the
+       discovery toggle OFF, the 1.111 behavior is fully preserved:
+       swipe-away still stops the watch unless SOS state needs it. */
     @Override public void onTaskRemoved(Intent rootIntent) {
-        if (!G.armed(this) && !G.safePending(this)) {
+        if (!G.armed(this) && !G.safePending(this) && !G.discoveryOn(this)) {
             if (G.salawatOn(this)) G.scheduleSalawatAlarm(this);
             stopForeground(true);
             stopSelf();
@@ -272,8 +407,12 @@ public class WatchService extends Service {
         super.onTaskRemoved(rootIntent);
     }
     @Override public void onDestroy() {
+        unregisterDiscoveryListener();
         h.removeCallbacks(tick);
         h.removeCallbacks(salawatTick);
+        h.removeCallbacks(discoveryDeferredTick);
+        h.removeCallbacks(discoveryTickTask);
+        discoveryDeferPending = false;
         if (salPlayer != null) { try { salPlayer.release(); } catch (Exception ignored) {} salPlayer = null; }
         super.onDestroy();
     }
