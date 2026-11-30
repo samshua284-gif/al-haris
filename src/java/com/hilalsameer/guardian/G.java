@@ -596,6 +596,14 @@ public class G {
             }
             if (ratTech != null && !ratTech.isEmpty()) w.put("tech", ratTech);
             if (fingerprint != null) w.put("fp", fingerprint);
+            /* 1.222: the same rule as logWhisperEx — a discovery entry
+               that ended with neither a network nor a dBm (its own
+               sample strength-less AND the fallback snapshot empty)
+               is not planted; code 4 keeps the event pending for
+               retry. Placed before the array handling so an empty
+               event sample can also never strip a generic entry's
+               own reading via the correction branch below. */
+            if (!w.has("net") && !w.has("dbm")) return 4;
             JSONArray arr = new JSONArray(sp(c).getString("whispers", "[]"));
             if (arr.length() > 0) {
                 JSONObject last = arr.optJSONObject(arr.length() - 1);
@@ -843,6 +851,18 @@ public class G {
             JSONObject cr = campedReading(sig);
             if (cr != null) { w.put("net", cr.optString("net")); w.put("dbm", cr.optInt("dbm")); }
             else if (!camp.isEmpty()) { w.put("net", camp); }
+            /* 1.222 (Hilal's field report): an AUTO or new-cell entry
+               whose snapshot carried no reading at all — no network
+               name, no dBm — was still planted, and rendered as a bare
+               «شبكة dBm» row with neither (his two newest rows of
+               2026-11-30). A signal entry with no signal in it is not
+               planted; the refusal rides the existing code 4, so the
+               watch tick and the discovery path keep their sample
+               pending and retry while the snapshot is empty, exactly
+               as for an accuracy-gate refusal. The manual kind keeps
+               its behaviour: his deliberate press is his own record. */
+            if ((isAutoKind(kind) || "خلية جديدة".equals(kind))
+                    && !w.has("net") && !w.has("dbm")) return 4;
             if (fingerprint != null) w.put("fp", fingerprint);
             if (tech != null) w.put("tech", tech);
             JSONArray arr = new JSONArray(sp(c).getString("whispers", "[]"));

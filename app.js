@@ -90,7 +90,7 @@ function applyStaticLang(){
    1.143, so the exact-match walker missed it at every version bump and
    the footer never translated. The walker skips #appFooter (above) and
    footerPaint owns its text in both languages. */
-const APP_VERSION='1.221';
+const APP_VERSION='1.222';
 function footerPaint(){const f=$('appFooter');if(f)f.textContent=L('الحارس ','The Guardian ')+APP_VERSION+L(' — مشروع مجاني لكل إنسان، في كل بلد.',' — a free project for every human, in every country.')}
 function localizeStyle(st){
   if(uiLang!=='en'||!st)return st;
@@ -643,15 +643,19 @@ $('btnNearestFlicker').onclick=()=>{
   // signals — arrowTargetObj prefers the closest signal at least 30 m
   // away (a return-target rule: never navigate to where you stand), so
   // every signal at his feet was invisible to it. This button's promise
-  // («الأقرب مسافة», his wording) is the LITERAL nearest: its own pick,
-  // and if the nearest signal is under his feet it says so and stays.
+  // («الأقرب مسافة», his wording) is the LITERAL nearest: its own pick.
+  // 1.222 (Hilal's correction): the 1.195 «standing on it» early return
+  // is GONE — a near pin (his fix wanders; pins plant with up to 300 m
+  // of fix error) was presented as a signal at his feet and the press
+  // never guided him anywhere. He walks at night following the arrow
+  // to the signal's place, even kilometres away: EVERY press now sets
+  // the arrow target and opens the map, at any computed distance.
   if(!myLoc){alert(L('موقعك لم يصل بعد — فعّل GPS وانتظر ثوانٍ حتى تظهر نقطتك، ثم اضغط من جديد','Your location has not arrived yet — turn on GPS and wait a few seconds for your dot, then press again'));return}
   const ws=state.whispers||[];
   if(!ws.length){alert(L('لا إشارات مسجلة بعد — سجّل إشارة من الرئيسية أو امشِ حتى تظهر إشارة','No signals recorded yet — log one from Home or walk until a signal appears'));return}
   let near=null,nd=1e18;
   ws.forEach(w=>{const d=hav(myLoc.lat,myLoc.lng,w.lat,w.lng);if(d<nd){nd=d;near=w}});
   if(!near)return;
-  if(nd<30){alert(L('أنت واقف على إشارة الآن — الإشارة هنا: ','You are standing on a signal right now — the signal is here: ')+(near.net||'')+(near.dbm!=null?' '+near.dbm+'dBm':''));return}
   $('arrowTarget').value='w';renderArrow();
   openMapAt(near.lat,near.lng,'w');
 };
