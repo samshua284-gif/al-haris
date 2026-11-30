@@ -90,7 +90,7 @@ function applyStaticLang(){
    1.143, so the exact-match walker missed it at every version bump and
    the footer never translated. The walker skips #appFooter (above) and
    footerPaint owns its text in both languages. */
-const APP_VERSION='1.220';
+const APP_VERSION='1.221';
 function footerPaint(){const f=$('appFooter');if(f)f.textContent=L('الحارس ','The Guardian ')+APP_VERSION+L(' — مشروع مجاني لكل إنسان، في كل بلد.',' — a free project for every human, in every country.')}
 function localizeStyle(st){
   if(uiLang!=='en'||!st)return st;
@@ -1700,33 +1700,28 @@ function updatePtr(){
   if(!navTarget||!myLoc||!mapObj){ptr.style.display='none';ptrSmooth=null;ptrKey='';return}
   ptr.style.display='block';
   const tb=brg(myLoc.lat,myLoc.lng,navTarget.lat,navTarget.lng);
-  // 1.170: glide the pointer's rotation — at 1 s fixes near a pin, raw
-  // bearing noise (metres of GPS wander against a few metres of range)
-  // twitched the line every second (Hilal: "the line is more disturbed
-  // now"). The displayed angle now advances only a fraction of the
-  // shortest arc per update, and a smaller fraction the closer he is,
-  // where bearing noise is largest. A new target resets the glide.
+  // Pointer rotation tracking. History: 1.170 glided the angle (only
+  // a fraction of the shortest arc per update, smaller fractions
+  // closer in) because raw bearing noise twitched the line every
+  // second; 1.171 slowed the standing-still glide further because
+  // the glide turned phone shiver into a slow visible circling
+  // around his dot. 1.221 (Hilal's explicit order — the maximum
+  // option, with the trade-off stated to him): every fraction is
+  // now 1.0, so the pointer takes the full shortest arc on the
+  // first update, in every distance tier and while standing;
+  // bearing jitter therefore passes through at full amplitude,
+  // as he chose. A new target resets the tracking.
   const key=navTarget.lat+','+navTarget.lng;
   if(key!==ptrKey){ptrKey=key;ptrSmooth=null}
   const raw=tb-mapObj.getBearing();
   if(ptrSmooth==null)ptrSmooth=raw;
   else{
     const ddS=hav(myLoc.lat,myLoc.lng,navTarget.lat,navTarget.lng);
-    let f=ddS<25?0.15:(ddS<60?0.25:0.4);
-    // 1.171: while he stands still, the raw angle is fed by a cold-shaken
-    // phone front and a heading-up map that keeps re-easing — the 1.170
-    // glide turned that jitter into a slow visible CIRCLING of the line
-    // around his dot (Hilal's report). Standing still now glides at 3%
-    // per update: shiver noise averages to near-stillness, while a
-    // deliberate turn still arrives within a couple of seconds because
-    // azimuth events fire many times a second.
+    let f=ddS<25?1.0:(ddS<60?1.0:1.0);
     const still=!(gpsCourse!=null&&Date.now()-gpsCourseTs<8000);
     if(still){
-      // Two tiers: a LARGE error is a deliberate turn (glide 12%/update —
-      // its bulk lands within a second of azimuth events); a small one
-      // is shiver territory (5%/update — noise averages to ~2 deg).
       const err=Math.abs(((raw-ptrSmooth+540)%360)-180);
-      f=Math.min(f,err>25?0.12:0.05);
+      f=Math.min(f,err>25?1.0:1.0);
     }
     ptrSmooth=(ptrSmooth+(((raw-ptrSmooth+540)%360)-180)*f+360)%360;
   }
