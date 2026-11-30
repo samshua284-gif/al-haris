@@ -90,7 +90,7 @@ function applyStaticLang(){
    1.143, so the exact-match walker missed it at every version bump and
    the footer never translated. The walker skips #appFooter (above) and
    footerPaint owns its text in both languages. */
-const APP_VERSION='1.222';
+const APP_VERSION='1.220';
 function footerPaint(){const f=$('appFooter');if(f)f.textContent=L('الحارس ','The Guardian ')+APP_VERSION+L(' — مشروع مجاني لكل إنسان، في كل بلد.',' — a free project for every human, in every country.')}
 function localizeStyle(st){
   if(uiLang!=='en'||!st)return st;
@@ -643,19 +643,15 @@ $('btnNearestFlicker').onclick=()=>{
   // signals — arrowTargetObj prefers the closest signal at least 30 m
   // away (a return-target rule: never navigate to where you stand), so
   // every signal at his feet was invisible to it. This button's promise
-  // («الأقرب مسافة», his wording) is the LITERAL nearest: its own pick.
-  // 1.222 (Hilal's correction): the 1.195 «standing on it» early return
-  // is GONE — a near pin (his fix wanders; pins plant with up to 300 m
-  // of fix error) was presented as a signal at his feet and the press
-  // never guided him anywhere. He walks at night following the arrow
-  // to the signal's place, even kilometres away: EVERY press now sets
-  // the arrow target and opens the map, at any computed distance.
+  // («الأقرب مسافة», his wording) is the LITERAL nearest: its own pick,
+  // and if the nearest signal is under his feet it says so and stays.
   if(!myLoc){alert(L('موقعك لم يصل بعد — فعّل GPS وانتظر ثوانٍ حتى تظهر نقطتك، ثم اضغط من جديد','Your location has not arrived yet — turn on GPS and wait a few seconds for your dot, then press again'));return}
   const ws=state.whispers||[];
   if(!ws.length){alert(L('لا إشارات مسجلة بعد — سجّل إشارة من الرئيسية أو امشِ حتى تظهر إشارة','No signals recorded yet — log one from Home or walk until a signal appears'));return}
   let near=null,nd=1e18;
   ws.forEach(w=>{const d=hav(myLoc.lat,myLoc.lng,w.lat,w.lng);if(d<nd){nd=d;near=w}});
   if(!near)return;
+  if(nd<30){alert(L('أنت واقف على إشارة الآن — الإشارة هنا: ','You are standing on a signal right now — the signal is here: ')+(near.net||'')+(near.dbm!=null?' '+near.dbm+'dBm':''));return}
   $('arrowTarget').value='w';renderArrow();
   openMapAt(near.lat,near.lng,'w');
 };
@@ -1704,28 +1700,33 @@ function updatePtr(){
   if(!navTarget||!myLoc||!mapObj){ptr.style.display='none';ptrSmooth=null;ptrKey='';return}
   ptr.style.display='block';
   const tb=brg(myLoc.lat,myLoc.lng,navTarget.lat,navTarget.lng);
-  // Pointer rotation tracking. History: 1.170 glided the angle (only
-  // a fraction of the shortest arc per update, smaller fractions
-  // closer in) because raw bearing noise twitched the line every
-  // second; 1.171 slowed the standing-still glide further because
-  // the glide turned phone shiver into a slow visible circling
-  // around his dot. 1.221 (Hilal's explicit order — the maximum
-  // option, with the trade-off stated to him): every fraction is
-  // now 1.0, so the pointer takes the full shortest arc on the
-  // first update, in every distance tier and while standing;
-  // bearing jitter therefore passes through at full amplitude,
-  // as he chose. A new target resets the tracking.
+  // 1.170: glide the pointer's rotation — at 1 s fixes near a pin, raw
+  // bearing noise (metres of GPS wander against a few metres of range)
+  // twitched the line every second (Hilal: "the line is more disturbed
+  // now"). The displayed angle now advances only a fraction of the
+  // shortest arc per update, and a smaller fraction the closer he is,
+  // where bearing noise is largest. A new target resets the glide.
   const key=navTarget.lat+','+navTarget.lng;
   if(key!==ptrKey){ptrKey=key;ptrSmooth=null}
   const raw=tb-mapObj.getBearing();
   if(ptrSmooth==null)ptrSmooth=raw;
   else{
     const ddS=hav(myLoc.lat,myLoc.lng,navTarget.lat,navTarget.lng);
-    let f=ddS<25?1.0:(ddS<60?1.0:1.0);
+    let f=ddS<25?0.15:(ddS<60?0.25:0.4);
+    // 1.171: while he stands still, the raw angle is fed by a cold-shaken
+    // phone front and a heading-up map that keeps re-easing — the 1.170
+    // glide turned that jitter into a slow visible CIRCLING of the line
+    // around his dot (Hilal's report). Standing still now glides at 3%
+    // per update: shiver noise averages to near-stillness, while a
+    // deliberate turn still arrives within a couple of seconds because
+    // azimuth events fire many times a second.
     const still=!(gpsCourse!=null&&Date.now()-gpsCourseTs<8000);
     if(still){
+      // Two tiers: a LARGE error is a deliberate turn (glide 12%/update —
+      // its bulk lands within a second of azimuth events); a small one
+      // is shiver territory (5%/update — noise averages to ~2 deg).
       const err=Math.abs(((raw-ptrSmooth+540)%360)-180);
-      f=Math.min(f,err>25?1.0:1.0);
+      f=Math.min(f,err>25?0.12:0.05);
     }
     ptrSmooth=(ptrSmooth+(((raw-ptrSmooth+540)%360)-180)*f+360)%360;
   }
