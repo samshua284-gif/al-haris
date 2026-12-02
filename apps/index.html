@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>تطبيقاتي — أدوات تعمل دون اتصال</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: "Segoe UI", Tahoma, Arial, sans-serif;
+    background: #0b0e14;
+    color: #f5f2ea;
+    min-height: 100vh;
+    padding: 32px 16px 48px;
+  }
+  header { text-align: center; margin-bottom: 36px; }
+  header h1 { font-size: 2rem; color: #ffc52f; margin-bottom: 8px; }
+  header p { color: #b8b2a3; font-size: 1rem; }
+  .apps { max-width: 640px; margin: 0 auto; display: flex; flex-direction: column; gap: 20px; }
+  .card {
+    background: #151515;
+    border: 1px solid #66501f;
+    border-radius: 16px;
+    padding: 24px 20px;
+  }
+  .card h2 { font-size: 1.45rem; color: #ffc52f; margin-bottom: 4px; }
+  .meta { color: #b8b2a3; font-size: 0.9rem; margin-bottom: 12px; }
+  .desc { line-height: 1.9; font-size: 1rem; margin-bottom: 20px; }
+  .btn {
+    display: block;
+    text-align: center;
+    background: #ffc52f;
+    color: #151515;
+    font-weight: bold;
+    font-size: 1.05rem;
+    text-decoration: none;
+    padding: 13px 16px;
+    border-radius: 12px;
+  }
+  .btn:active { background: #b88616; }
+  footer { text-align: center; color: #8a8474; font-size: 0.85rem; margin-top: 40px; line-height: 1.8; }
+</style>
+</head>
+<body>
+  <header>
+    <h1>تطبيقاتي</h1>
+    <p>أدوات تعمل دون اتصال — للصحراء والناس البعيدين عن الشبكة</p>
+  </header>
+
+  <main class="apps">
+
+    <section class="card">
+      <h2>الحارس</h2>
+      <div class="meta">الإصدار 1.220 &nbsp;•&nbsp; الحجم 2.8MB &nbsp;•&nbsp; أندرويد</div>
+      <p class="desc">
+        رفيق سلامة للصحراء يعمل دون اتصال بالكامل: خرائط تُحمَّل مسبقًا وتعمل بلا شبكة،
+        أماكن محفوظة بإحداثياتها، خريطة إشارات تسجّل أين سمع هاتفك الشبكة، تنبيه عند عودة
+        الإشارة أو ظهور خلية جديدة، وزر نجدة يرسل موقعك برسالة SMS إلى أرقامك.
+        صُنع لمن يمشي حيث لا تصل الشبكة.
+      </p>
+      <a class="btn" href="https://github.com/samshua284-gif/al-haris/releases">تنزيل التطبيق</a>
+    </section>
+
+    <section class="card">
+      <h2>منسّق الشعر</h2>
+      <div class="meta">الإصدار 3.21 &nbsp;•&nbsp; أندرويد</div>
+      <p class="desc">
+        ينسّق أبيات الشعر العربي بتناسق كامل: الصدر والعجز في سطرين متناظرين،
+        بخطوط عربية جميلة وألوان من اختيارك، جاهزًا للنسخ والمشاركة.
+        يعمل دون اتصال، ونصوصك لا تغادر جهازك.
+      </p>
+      <a class="btn" href="https://github.com/samshua284-gif/munassiq-shir/releases">تنزيل التطبيق</a>
+    </section>
+
+  </main>
+
+  <footer>
+    كل تطبيق هنا يعمل على الجهاز نفسه — بلا حساب، بلا اشتراك، بلا إنترنت.
+  </footer>
+</body>
+</html>
