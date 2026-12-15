@@ -3,79 +3,103 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>تطبيقاتي — أدوات تعمل دون اتصال</title>
+<title>تطبيقات تعمل بدون إنترنت لدعم الفقراء — تنزيل مجاني لأندرويد</title>
+<meta name="description" content="تطبيقات أندرويد مجانية تعمل بدون إنترنت لدعم الفقراء ومن لا تصلهم الشبكة: ساعة الصلاة ومواقيتها، حُلّة الكتاب لقراءة الكتب وتنضيدها، المترجم الصوتي، ناسخ الكلمات من الصور، الحارس للصحراء، المنسّق للشعر، سيرتي لصناعة السيرة الذاتية، محرر فيديو بالذكاء الاصطناعي، وطمأنينة للرسائل.">
+<meta name="robots" content="index, follow">
+<link rel="canonical" href="https://samshua284-gif.github.io/al-haris/apps/">
+<meta property="og:type" content="website">
+<meta property="og:title" content="تطبيقات تعمل بدون إنترنت لدعم الفقراء">
+<meta property="og:description" content="تطبيقات أندرويد مجانية تعمل دون اتصال: مواقيت الصلاة، الكتب، الترجمة الصوتية، نسخ الكلمات من الصور، السلامة في الصحراء، الشعر، السيرة الذاتية، تحرير الفيديو، والرسائل.">
+<meta property="og:url" content="https://samshua284-gif.github.io/al-haris/apps/">
+<meta property="og:locale" content="ar_OM">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "ItemList", "name": "تطبيقات تعمل بدون إنترنت لدعم الفقراء", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "ساعة الصلاة", "url": "https://github.com/samshua284-gif/saat-alsalah"}, {"@type": "ListItem", "position": 2, "name": "حُلّة الكتاب", "url": "https://github.com/samshua284-gif/hullat-alkitab"}, {"@type": "ListItem", "position": 3, "name": "المترجم الصوتي دون اتصال", "url": "https://github.com/samshua284-gif/mutarjim-sawti/releases/tag/v1.13"}, {"@type": "ListItem", "position": 4, "name": "ناسخ الكلمات من الصور", "url": "https://github.com/samshua284-gif/nasikh-alkalimat/releases/tag/v3.14"}, {"@type": "ListItem", "position": 5, "name": "الحارس", "url": "https://github.com/samshua284-gif/al-haris/releases/tag/1.223"}, {"@type": "ListItem", "position": 6, "name": "المنسّق", "url": "https://github.com/samshua284-gif/munassiq-shir/releases/tag/v3.21"}, {"@type": "ListItem", "position": 7, "name": "سيرتي — صانع السيرة الذاتية", "url": "https://github.com/samshua284-gif/sirati-cv/releases/tag/v18"}, {"@type": "ListItem", "position": 8, "name": "محرر الفيديو بالذكاء الاصطناعي", "url": "https://github.com/samshua284-gif/video-ai-studio/releases/tag/v0.14.8"}, {"@type": "ListItem", "position": 9, "name": "طمأنينة", "url": "https://github.com/samshua284-gif/sms-speed-lab/releases/tag/v1.30"}]}</script>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
-  body {
-    font-family: "Segoe UI", Tahoma, Arial, sans-serif;
-    background: #0b0e14;
-    color: #f5f2ea;
-    min-height: 100vh;
-    padding: 32px 16px 48px;
-  }
-  header { text-align: center; margin-bottom: 36px; }
-  header h1 { font-size: 2rem; color: #ffc52f; margin-bottom: 8px; }
-  header p { color: #b8b2a3; font-size: 1rem; }
-  .apps { max-width: 640px; margin: 0 auto; display: flex; flex-direction: column; gap: 20px; }
-  .card {
-    background: #151515;
-    border: 1px solid #66501f;
-    border-radius: 16px;
-    padding: 24px 20px;
-  }
+  body { font-family: "Segoe UI", Tahoma, Arial, sans-serif; background: #0b0e14; color: #f5f2ea; min-height: 100vh; padding: 32px 16px 48px; }
+  header { text-align: center; margin-bottom: 36px; max-width: 760px; margin-inline: auto; }
+  header h1 { font-size: 2rem; color: #ffc52f; margin-bottom: 10px; line-height: 1.5; }
+  header p { color: #cfc9b8; font-size: 1.05rem; line-height: 1.9; }
+  .apps { max-width: 680px; margin: 0 auto; display: flex; flex-direction: column; gap: 20px; }
+  .card { background: #151515; border: 1px solid #66501f; border-radius: 16px; padding: 24px 20px; }
   .card h2 { font-size: 1.45rem; color: #ffc52f; margin-bottom: 4px; }
   .meta { color: #b8b2a3; font-size: 0.9rem; margin-bottom: 12px; }
   .desc { line-height: 1.9; font-size: 1rem; margin-bottom: 20px; }
-  .btn {
-    display: block;
-    text-align: center;
-    background: #ffc52f;
-    color: #151515;
-    font-weight: bold;
-    font-size: 1.05rem;
-    text-decoration: none;
-    padding: 13px 16px;
-    border-radius: 12px;
-  }
-  .btn:active { background: #b88616; }
+  .btn { display: block; text-align: center; background: #ffc52f; color: #151515; font-weight: bold; font-size: 1.05rem; text-decoration: none; padding: 13px 16px; border-radius: 12px; margin-top: 10px; }
+  .btn.alt { background: transparent; color: #ffc52f; border: 1px solid #66501f; }
   footer { text-align: center; color: #8a8474; font-size: 0.85rem; margin-top: 40px; line-height: 1.8; }
 </style>
 </head>
 <body>
   <header>
-    <h1>تطبيقاتي</h1>
-    <p>أدوات تعمل دون اتصال — للصحراء والناس البعيدين عن الشبكة</p>
+    <h1>تطبيقات تعمل بدون إنترنت لدعم الفقراء</h1>
+    <p>أدوات مجانية لأندرويد تعمل دون اتصال ودون حساب، على الهواتف الضعيفة، لمن لا يملك ثمن البيانات أو يعيش بعيدًا عن الشبكة — في الصحراء والقرى والطرق الطويلة.</p>
   </header>
-
   <main class="apps">
+    <section class="card">
+      <h2>ساعة الصلاة</h2>
+      <div class="meta">الإصدار 1.52 • أندرويد • دون اتصال</div>
+      <p class="desc">لوحة كساعة المسجد: مواقيت الصلوات الخمس والشروق، التاريخ الهجري، والوقت المتبقي للصلاة القادمة، مع تطبيق مصغّر على الشاشة الرئيسية وأذان «الله أكبر» أربع مرات بحجم صوت يُضبط من التطبيق. يحدد موقعك بـGPS ويحسب المواقيت دون إنترنت، بالعربية والإنجليزية، وزر إغلاق الهاتف يطفئ الأذان.</p>
+      <a class="btn" href="https://github.com/samshua284-gif/saat-alsalah">صفحة التطبيق والمصدر</a>
+    </section>
+
+    <section class="card">
+      <h2>حُلّة الكتاب</h2>
+      <div class="meta">الإصدار 1.77 • أندرويد • دون اتصال</div>
+      <p class="desc">مكتبة وقارئ وكاتب كتب في تطبيق واحد دون اتصال: كتب تراث منضّدة بحلّة جميلة خفيفة، استيراد PDF من هاتفك وتحويله إلى كتاب منضّد، «اكتب كتابك» لكتابة كتابك أو ديوانك وتصديره PDF، قراءة صوتية، بحث وعلامات، ومعجم عربي يشرح الكلمة عند ضغطها.</p>
+      <a class="btn" href="https://github.com/samshua284-gif/hullat-alkitab">صفحة التطبيق والمصدر</a>
+    </section>
+
+    <section class="card">
+      <h2>المترجم الصوتي دون اتصال</h2>
+      <div class="meta">الإصدار 1.13 • أندرويد • دون اتصال</div>
+      <p class="desc">ترجمة صوتية فورية بين العربية والإنجليزية والهندية والأردية تعمل كلها داخل هاتفك دون إنترنت: تكلّم فيسمعك ويترجم وينطق الترجمة، ليفهمك من لا يعرف لغتك في السوق والطريق والعمل.</p>
+      <a class="btn" href="https://github.com/samshua284-gif/mutarjim-sawti/releases/tag/v1.13">تنزيل التطبيق</a>
+    </section>
+
+    <section class="card">
+      <h2>ناسخ الكلمات من الصور</h2>
+      <div class="meta">الإصدار 3.14 • أندرويد وموقع • دون اتصال</div>
+      <p class="desc">يستخرج النصوص وأرقام الهواتف من صور إعلانات الوظائف ولقطات الشاشات بدل كتابتها يدويًا: التقط صورة أو اخترها، حدّد المنطقة، فيقرأها داخل جهازك مع حفظ تعديلاتك، ويترجم بين العربية والإنجليزية والهندية دون اتصال.</p>
+      <a class="btn" href="https://github.com/samshua284-gif/nasikh-alkalimat/releases/tag/v3.14">تنزيل التطبيق</a>
+      <a class="btn alt" href="https://samshua284-gif.github.io/nasikh-alkalimat/">فتح الموقع مباشرة</a>
+    </section>
 
     <section class="card">
       <h2>الحارس</h2>
-      <div class="meta">الإصدار 1.220 &nbsp;•&nbsp; الحجم 2.8MB &nbsp;•&nbsp; أندرويد</div>
-      <p class="desc">
-        رفيق سلامة للصحراء يعمل دون اتصال بالكامل: خرائط تُحمَّل مسبقًا وتعمل بلا شبكة،
-        أماكن محفوظة بإحداثياتها، خريطة إشارات تسجّل أين سمع هاتفك الشبكة، تنبيه عند عودة
-        الإشارة أو ظهور خلية جديدة، وزر نجدة يرسل موقعك برسالة SMS إلى أرقامك.
-        صُنع لمن يمشي حيث لا تصل الشبكة.
-      </p>
-      <a class="btn" href="https://github.com/samshua284-gif/al-haris/releases">تنزيل التطبيق</a>
+      <div class="meta">الإصدار 1.223 • أندرويد • دون اتصال</div>
+      <p class="desc">رفيق سلامة للصحراء يعمل دون اتصال بالكامل: خرائط تُحمَّل مسبقًا وتعمل بلا شبكة، أماكن محفوظة بإحداثياتها، خريطة إشارات تسجّل أين سمع هاتفك الشبكة، تنبيه عند عودة الإشارة أو ظهور خلية جديدة، وزر نجدة يرسل موقعك برسالة SMS إلى أرقامك. صُنع لمن يمشي حيث لا تصل الشبكة.</p>
+      <a class="btn" href="https://github.com/samshua284-gif/al-haris/releases/tag/1.223">تنزيل التطبيق</a>
     </section>
 
     <section class="card">
-      <h2>منسّق الشعر</h2>
-      <div class="meta">الإصدار 3.21 &nbsp;•&nbsp; أندرويد</div>
-      <p class="desc">
-        ينسّق أبيات الشعر العربي بتناسق كامل: الصدر والعجز في سطرين متناظرين،
-        بخطوط عربية جميلة وألوان من اختيارك، جاهزًا للنسخ والمشاركة.
-        يعمل دون اتصال، ونصوصك لا تغادر جهازك.
-      </p>
-      <a class="btn" href="https://github.com/samshua284-gif/munassiq-shir/releases">تنزيل التطبيق</a>
+      <h2>المنسّق</h2>
+      <div class="meta">الإصدار 3.21 • أندرويد • دون اتصال</div>
+      <p class="desc">تنسيق الشعر العربي والقصائد في صور جميلة جاهزة للمشاركة: اكتب أبياتك فيرتّبها التطبيق بخطوط وزخارف أنيقة على خلفيات مختارة، دون اتصال ودون حساب.</p>
+      <a class="btn" href="https://github.com/samshua284-gif/munassiq-shir/releases/tag/v3.21">تنزيل التطبيق</a>
+    </section>
+
+    <section class="card">
+      <h2>سيرتي — صانع السيرة الذاتية</h2>
+      <div class="meta">بناء 18 • أندرويد</div>
+      <p class="desc">اصنع سيرتك الذاتية من هاتفك للتقديم على الوظائف: بياناتك وصورتك الشخصية ومرفقاتك في ملف PDF مرتّب، بمعاينة مباشرة قبل الحفظ، دون حاجة إلى مكتب أو حاسوب.</p>
+      <a class="btn" href="https://github.com/samshua284-gif/sirati-cv/releases/tag/v18">تنزيل التطبيق</a>
+    </section>
+
+    <section class="card">
+      <h2>محرر الفيديو بالذكاء الاصطناعي</h2>
+      <div class="meta">الإصدار 0.14.8 • أندرويد • دون اتصال</div>
+      <p class="desc">تفريغ كلام الفيديو وترجمته وحرق الترجمة عليه داخل هاتفك دون إنترنت: يستخرج الصوت، يحوّله إلى نص، يترجمه، ويضع الترجمة متزامنة مع الكلمات على الفيديو.</p>
+      <a class="btn" href="https://github.com/samshua284-gif/video-ai-studio/releases/tag/v0.14.8">تنزيل التطبيق</a>
+    </section>
+
+    <section class="card">
+      <h2>طمأنينة</h2>
+      <div class="meta">الإصدار 1.30 • أندرويد</div>
+      <p class="desc">رسائل طمأنينة سريعة عبر SMS تعمل حتى مع ضعف الشبكة وبطء الجيل الثاني: أخبر أهلك أنك بخير وموقعك برسالة قصيرة تصل حيث لا يصل الإنترنت.</p>
+      <a class="btn" href="https://github.com/samshua284-gif/sms-speed-lab/releases/tag/v1.30">تنزيل التطبيق</a>
     </section>
 
   </main>
-
-  <footer>
-    كل تطبيق هنا يعمل على الجهاز نفسه — بلا حساب، بلا اشتراك، بلا إنترنت.
-  </footer>
+  <footer>تطبيقات مجانية تعمل بدون إنترنت لدعم الفقراء ومن لا تصلهم الشبكة.<br>التنزيل من صفحات الإصدارات الرسمية على GitHub.</footer>
 </body>
 </html>
