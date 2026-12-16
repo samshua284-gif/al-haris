@@ -92,7 +92,7 @@ function applyStaticLang(){
    1.143, so the exact-match walker missed it at every version bump and
    the footer never translated. The walker skips #appFooter (above) and
    footerPaint owns its text in both languages. */
-const APP_VERSION='1.237';
+const APP_VERSION='1.238';
 function footerPaint(){const f=$('appFooter');if(f)f.textContent=L('الحارس ','The Guardian ')+APP_VERSION+L(' — مشروع مجاني لكل إنسان، في كل بلد.',' — a free project for every human, in every country.')}
 function localizeStyle(st){
   if(uiLang!=='en'||!st)return st;
@@ -1764,8 +1764,16 @@ function updatePtr(){
   // moment he is outside R again. The <=12 m fade still applies.
   const ddPtr=hav(myLoc.lat,myLoc.lng,navTarget.lat,navTarget.lng);
   const accPtr=(isFinite(+myLoc.acc)&&+myLoc.acc>0)?+myLoc.acc:0;
-  if(ddPtr<=Math.max(20,accPtr)){ptrFrozen=true;ptr.style.opacity=ddPtr<=12?'.25':'1';return}
-  ptrFrozen=false;
+  const inR=ddPtr<=Math.max(20,accPtr);
+  // 1.238 (Hilal's report, 2026-12-16: two days earlier the arrow came
+  // out with the dot near him): when the FIRST fix for a target already
+  // lies inside R — or a new target is armed inside R — the freeze
+  // returned before ptrSmooth/transform were ever seeded, so the
+  // pointer showed unrotated (pointing up) or with the previous
+  // target's stale angle. That first inside-R update now falls through
+  // and seeds the angle once; every later inside-R update holds it.
+  if(inR&&ptrSmooth!=null){ptrFrozen=true;ptr.style.opacity=ddPtr<=12?'.25':'1';return}
+  ptrFrozen=inR;
   const raw=tb-mapObj.getBearing();
   if(ptrSmooth==null)ptrSmooth=raw;
   else{
