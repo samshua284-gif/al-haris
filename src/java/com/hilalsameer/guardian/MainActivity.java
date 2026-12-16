@@ -670,6 +670,40 @@ public class MainActivity extends Activity {
 
         /* ---------- offline map packs ---------- */
 
+        /* 1.225 (Hilal's order): worldwide place-name search so a pack can
+           be centred on any named place in any country, poor or rich.
+           Online geocoding via OpenStreetMap Nominatim; results return
+           through __onPlaceSearch. The downloaded pack works offline. */
+        @JavascriptInterface public void searchPlace(final String query, final String lang) {
+            new Thread(() -> {
+                JSONArray out = new JSONArray();
+                try {
+                    String url = "https://nominatim.openstreetmap.org/search?format=jsonv2&limit=5"
+                            + "&accept-language=" + ("en".equals(lang) ? "en" : "ar")
+                            + "&q=" + java.net.URLEncoder.encode(query == null ? "" : query, "UTF-8");
+                    String body = fetchText(url);
+                    if (body != null) {
+                        JSONArray arr = new JSONArray(body);
+                        for (int i = 0; i < arr.length(); i++) {
+                            JSONObject r = arr.getJSONObject(i);
+                            JSONObject o = new JSONObject();
+                            String disp = r.optString("display_name", "");
+                            o.put("name", disp);
+                            o.put("short", disp.contains(",") ? disp.substring(0, disp.indexOf(',')).trim() : disp);
+                            o.put("lat", r.getDouble("lat"));
+                            o.put("lng", r.getDouble("lon"));
+                            out.put(o);
+                        }
+                    }
+                } catch (Exception ignored) {}
+                try {
+                    JSONObject res = new JSONObject();
+                    res.put("results", out);
+                    pushJs("window.__onPlaceSearch&&window.__onPlaceSearch(" + res.toString() + ")");
+                } catch (Exception ignored) {}
+            }).start();
+        }
+
         @JavascriptInterface public String packInfo(double lat, double lng, int radiusKm) {
             try {
                 int vec = countTiles(lat, lng, radiusKm, true);

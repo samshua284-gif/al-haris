@@ -41,6 +41,7 @@ const AR2EN={
 'تنزيل حزمة خرائط':'Download a map pack',
 'نزّل وأنت متصل بالإنترنت. إذن الإنترنت في هذا التطبيق للتنزيل وحده — الخريطة نفسها تعمل بلا اتصال.':'Download while you are online. Internet permission in this app is for downloading only — the map itself works offline.',
 'مركز الحزمة':'Pack centre','موقعي الحالي':'My current location','النطاق':'Range',
+'ابحث عن موقع بالاسم (أي بلد في العالم)':'Search a place by name (any country in the world)','ابحث':'Search',
 '٢٥ كم':'25 km','٥٠ كم':'50 km','٥٠٠ كم':'500 km',
 'حزمة ٥٠٠ كم «ذكية»: أدقّ التفاصيل قرب المركز، وتقلّ تدريجيًا كلما ابتعدت — فتبقى بحجم معقول بدل أكثر من غيغا.':'The 500 km pack is "smart": finest detail near the centre, easing off as you go further — so it stays a reasonable size instead of over a gigabyte.',
 'نزّل الحزمة (طرق متجهية + أقمار — أسماء الأماكن بلغة التطبيق)':'Download the pack (vector roads + satellite — place names in the app language)',
@@ -90,7 +91,7 @@ function applyStaticLang(){
    1.143, so the exact-match walker missed it at every version bump and
    the footer never translated. The walker skips #appFooter (above) and
    footerPaint owns its text in both languages. */
-const APP_VERSION='1.220';
+const APP_VERSION='1.225';
 function footerPaint(){const f=$('appFooter');if(f)f.textContent=L('الحارس ','The Guardian ')+APP_VERSION+L(' — مشروع مجاني لكل إنسان، في كل بلد.',' — a free project for every human, in every country.')}
 function localizeStyle(st){
   if(uiLang!=='en'||!st)return st;
@@ -847,6 +848,7 @@ function showPage(name){
   document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('active',t.dataset.page===name));
   window.scrollTo(0,0);
   locCadence();
+  syncWakeLock();
   if(name==='map')ensureMapLib();
 }
 document.querySelectorAll('.tab').forEach(t=>t.addEventListener('click',()=>showPage(t.dataset.page)));
@@ -1421,6 +1423,33 @@ let mapObj=null,mapSatMode=false,mapMarkers=[],mapUserMarker=null,mapStyleOk=fal
 let navTarget=null,navKind='place',navArrowMarker=null,navTgtMarker=null,navB=null;
 let journeyPin=null;
 function rotDart(){if(!navArrowMarker||navB==null||!mapObj)return;const sp=navArrowMarker.getElement().firstChild;if(sp)sp.style.transform='rotate('+(navB-mapObj.getBearing())+'deg)'}
+/* 1.223 (Hilal's spec, 2026-12-04): the screen stays awake ONLY while
+   the map page is open AND a navigation target is armed — leaving the
+   map or backgrounding the app lets the screen sleep again. The
+   platform Wake Lock is the whole mechanism: it auto-releases when the
+   page hides, and syncWakeLock (called from showPage and on visibility
+   return) re-acquires only while map+target still hold. No native
+   keep-alive of any kind: exiting the Guardian still stops it. */
+let wlSentinel=null,wlPending=false;
+function wlRelease(){
+  if(wlSentinel){const s=wlSentinel;wlSentinel=null;try{s.release()}catch(e){}}
+}
+function syncWakeLock(){
+  const want=(curPage==='map'&&!!navTarget&&!document.hidden);
+  if(!want){wlRelease();return}
+  if(wlSentinel||wlPending)return;
+  if(!('wakeLock' in navigator))return;
+  wlPending=true;
+  try{
+    navigator.wakeLock.request('screen').then(s=>{
+      wlPending=false;wlSentinel=s;
+      try{s.addEventListener('release',()=>{if(wlSentinel===s)wlSentinel=null})}catch(e){}
+      syncWakeLock();
+    }).catch(()=>{wlPending=false});
+  }catch(e){wlPending=false}
+}
+document.addEventListener('visibilitychange',syncWakeLock);
+window.addEventListener('pagehide',wlRelease);
 function openMap(){showPage('map')}
 // 1.145 (Hilal, field report 2026-11-24): walking back to his start pin, the
 // map opened on an unpainted view — roads cream-empty, satellite all black —
@@ -1695,9 +1724,10 @@ function ptrHeading(){
 }
 let ptrGreen=false;
 let ptrSmooth=null, ptrKey='';
+let ptrFrozen=false;
 function updatePtr(){
   const ptr=document.getElementById('mePtr');if(!ptr)return;
-  if(!navTarget||!myLoc||!mapObj){ptr.style.display='none';ptrSmooth=null;ptrKey='';return}
+  if(!navTarget||!myLoc||!mapObj){ptr.style.display='none';ptrSmooth=null;ptrKey='';ptrFrozen=false;return}
   ptr.style.display='block';
   const tb=brg(myLoc.lat,myLoc.lng,navTarget.lat,navTarget.lng);
   // 1.170: glide the pointer's rotation — at 1 s fixes near a pin, raw
@@ -1707,7 +1737,19 @@ function updatePtr(){
   // shortest arc per update, and a smaller fraction the closer he is,
   // where bearing noise is largest. A new target resets the glide.
   const key=navTarget.lat+','+navTarget.lng;
-  if(key!==ptrKey){ptrKey=key;ptrSmooth=null}
+  if(key!==ptrKey){ptrKey=key;ptrSmooth=null;ptrFrozen=false}
+  // 1.223 (Hilal's field report, 2026-12-04): inside the arrival zone
+  // the bearing is pure GPS wander — the range is a few metres and the
+  // fixes wander by metres, so the raw angle flipped side to side and
+  // the pointer kept circling his dot. The accuracy halo already rules
+  // this ground "arrived"; while the range is within R = max(20 m, the
+  // fix's own accuracy) the pointer now HOLDS the last angle and colour
+  // computed outside R, and the untouched 1.220 glide below resumes the
+  // moment he is outside R again. The <=12 m fade still applies.
+  const ddPtr=hav(myLoc.lat,myLoc.lng,navTarget.lat,navTarget.lng);
+  const accPtr=(isFinite(+myLoc.acc)&&+myLoc.acc>0)?+myLoc.acc:0;
+  if(ddPtr<=Math.max(20,accPtr)){ptrFrozen=true;ptr.style.opacity=ddPtr<=12?'.25':'1';return}
+  ptrFrozen=false;
   const raw=tb-mapObj.getBearing();
   if(ptrSmooth==null)ptrSmooth=raw;
   else{
@@ -1917,8 +1959,10 @@ function renderJourney(){
   nm.textContent='📍 '+p.name;
   ds.textContent=myLoc?(fmtDist(hav(myLoc.lat,myLoc.lng,p.lat,p.lng))+L(' منك الآن — اضغط لبدء الرحلة',' from you now — tap to start the journey')):L('اضغط لبدء الرحلة على الخريطة','Tap to start the journey on the map');
 }
+let searchedPlace=null; // 1.225: place found by name search (worldwide geocoding)
 function packCenterCoords(){
   const v=$('packCenter').value;
+  if(v==='search'&&searchedPlace)return searchedPlace;
   if(v==='center'&&mapObj){const c=mapObj.getCenter();return{lat:c.lat,lng:c.lng,name:L('مركز الخريطة','Map centre')}}
   if(v&&v[0]==='p'){const p=(state.places||[])[+v.slice(1)];if(p)return{lat:p.lat,lng:p.lng,name:p.name}}
   if(myLoc)return{lat:myLoc.lat,lng:myLoc.lng,name:fixAgeMs()<180000?L('موقعي الحالي','My current location'):L('آخر موقع معروف (','Last known location (')+fmtAge(fixAgeMs())+')'};
@@ -1929,6 +1973,7 @@ function fillPackCenters(){
   sel.innerHTML='';
   const o1=document.createElement('option');o1.value='loc';o1.textContent=L('موقعي الحالي','My current location');sel.appendChild(o1);
   const o2=document.createElement('option');o2.value='center';o2.textContent=L('مركز الخريطة الحالي','Current map centre');sel.appendChild(o2);
+  if(searchedPlace){const o3=document.createElement('option');o3.value='search';o3.textContent='🔎 '+searchedPlace.name;sel.appendChild(o3);}
   // 1.130: saved places no longer offered as pack centres (Hilal: the list would keep accumulating) — centres are current location or map centre only.
   if(cur)sel.value=cur;
 }
@@ -1943,7 +1988,8 @@ function refreshPackEst(){
   if(!packDownloading)$('btnDownloadPack').disabled=false;
   try{
     const info=JSON.parse(GN.packInfo(c.lat,c.lng,packRadius));
-    $('packEst').textContent='≈ '+info.tiles+L(' عنصر (طرق متجهية + أقمار) · ≈ ',' items (vector roads + satellite) · ≈ ')+info.mb+L(' ميغا · المركز: ',' MB · centre: ')+c.name+L(' · النطاق ',' · range ')+packRadius+L(' كم',' km')+(info.glyphs?L(' · يشمل خطوط الأسماء (عربية ولاتينية) (~٥ ميغا، تُنزَّل مرة واحدة فقط)',' · includes the name fonts (Arabic and Latin) (~5 MB, downloaded once only)'):'');
+    $('packEst').textContent='≈ '+info.tiles+L(' عنصر (طرق متجهية + أقمار) · ≈ ',' items (vector roads + satellite) · ≈ ')+info.mb+L(' ميغا · المركز: ',' MB · centre: ')+c.name+L(' · النطاق ',' · range ')+packRadius+L(' كم',' km')+(info.glyphs?L(' · يشمل خطوط الأسماء (عربية ولاتينية) (~٥ ميغا، تُنزَّل مرة واحدة فقط)',' · includes the name fonts (Arabic and Latin) (~5 MB, downloaded once only)'):'')
+      +(packRadius>=500?L(' ⚠️ تنبيه قبل التنزيل: حزمة كبيرة — على اتصال بطيء قد تأخذ نحو ',' ⚠️ Before downloading: a large pack — on a slow connection it may take about ')+Math.max(1,Math.round(info.mb/2))+L(' دقيقة، وعلى واي فاي سريع نحو ',' minutes, on fast Wi-Fi about ')+Math.max(1,Math.round(info.mb/15))+L(' دقيقة، وقد يكبر الحجم في المدن الكثيفة. نزّلها على واي فاي إن أمكن، وتأكد من مساحة هاتفك.',' minutes, and size can grow in dense cities. Download on Wi-Fi if you can, and check your phone space.'):'');
   }catch(e){$('packEst').textContent=''}
 }
 function renderPacks(){
@@ -2121,6 +2167,37 @@ $('btnPinHere').onclick=()=>{
   const b=$('btnPinHere');const t=b.textContent;b.textContent=L('✓ ثُبّت: ','✓ Pinned: ')+nm;
   setTimeout(()=>{b.textContent=t},2400);
 };
+/* 1.225 (Hilal's order): search any place by name, in any country, and
+   download the pack around it. Geocoding is online (OpenStreetMap
+   Nominatim via the native bridge); the pack itself then works offline.
+   25/50 km options are untouched. */
+function doPackSearch(){
+  const q=($('packSearchInp').value||'').trim();
+  if(!q){$('packSearchMsg').textContent=L('اكتب اسم الموقع أولًا.','Write the place name first.');return}
+  if(!GN||!GN.searchPlace){$('packSearchMsg').textContent=L('البحث غير متاح في هذه النسخة.','Search is not available in this build.');return}
+  $('packSearchMsg').textContent=L('جارٍ البحث… (يحتاج إنترنت)','Searching… (needs internet)');
+  $('packSearchRes').innerHTML='';
+  GN.searchPlace(q,uiLang==='en'?'en':'ar');
+}
+window.__onPlaceSearch=function(res){
+  const box=$('packSearchRes');box.innerHTML='';
+  const list=(res&&res.results)||[];
+  if(!list.length){$('packSearchMsg').textContent=L('لم يُعثر على الموقع — تأكد من الاسم والاتصال بالإنترنت ثم أعد المحاولة.','Place not found — check the name and your internet connection, then try again.');return}
+  $('packSearchMsg').textContent=L('اختر الموقع ليكون مركز الحزمة:','Choose the place as the pack centre:');
+  list.forEach(r=>{
+    const b=document.createElement('button');b.className='btn small';b.style.display='block';b.style.margin='4px 0';b.style.textAlign='start';
+    b.textContent='📍 '+r.name;
+    b.onclick=()=>{
+      searchedPlace={lat:r.lat,lng:r.lng,name:r.short||r.name};
+      fillPackCenters();$('packCenter').value='search';
+      $('packSearchMsg').textContent=L('المركز الآن: ','Centre is now: ')+searchedPlace.name+L(' — اختر النطاق (٢٥ أو ٥٠ أو ٥٠٠ كم) ثم نزّل الحزمة.',' — choose the range (25, 50 or 500 km), then download the pack.');
+      refreshPackEst();
+    };
+    box.appendChild(b);
+  });
+};
+$('btnPackSearch').onclick=doPackSearch;
+$('packSearchInp').addEventListener('keydown',e=>{if(e.key==='Enter')doPackSearch()});
 $('packCenter').addEventListener('change',refreshPackEst);
 document.querySelectorAll('.packR').forEach(b=>b.onclick=()=>{
   document.querySelectorAll('.packR').forEach(x=>x.classList.remove('sel'));
