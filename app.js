@@ -92,7 +92,7 @@ function applyStaticLang(){
    1.143, so the exact-match walker missed it at every version bump and
    the footer never translated. The walker skips #appFooter (above) and
    footerPaint owns its text in both languages. */
-const APP_VERSION='1.267';
+const APP_VERSION='1.268';
 function footerPaint(){const f=$('appFooter');if(f)f.textContent=L('الحارس ','The Guardian ')+APP_VERSION+L(' — مشروع مجاني لكل إنسان، في كل بلد.',' — a free project for every human, in every country.')}
 function localizeStyle(st){
   if(uiLang!=='en'||!st)return st;
@@ -1702,8 +1702,7 @@ function openMapAt(lat,lng,kind){
      returning to it showed only the yellow target ring, no pin. Some
      return paths (home arrow tap, nearest place) never un-hid it.
      Central fix: opening navigation to a place un-hides any saved
-     place at those coordinates, so pin + ring show together. Signal
-     targets (kind 'w') never touch places. */
+     place at those coordinates, so pin + ring show together. */
   /* 1.259 (Hilal's field report, screenshot): heading to another pin
      still left the previous pin standing on the map. 1.252 hid only
      the previous navTarget, so a pin that was merely visible — just
@@ -1712,8 +1711,14 @@ function openMapAt(lat,lng,kind){
      a place shows THAT pin alone and hides every other saved pin
      (saved, never deleted — heading back to any of them shows it
      and hides the rest, in every switching path, since they all
-     funnel through openMapAt). Signal targets never touch places. */
-  if(kind!=='w')focusPlaceAt(lat,lng);
+     funnel through openMapAt). */
+  /* 1.268 (Hilal's field report, screenshot): heading to a signal
+     from the signal map left the previous direction's pin standing
+     on the map beside the signal's yellow ring — signal targets
+     never touched places, so the old pin survived. Now heading to
+     a signal hides every saved pin (saved, never deleted), and
+     heading back to a place shows it again via focusPlaceAt. */
+  if(kind==='w')hideAllPlacePins();else focusPlaceAt(lat,lng);
   navTarget={lat:lat,lng:lng};navKind=kind||'place';
   if(!journeyPin||journeyPin.lat!==lat||journeyPin.lng!==lng)journeyPin=null;
   /* 1.160: open a LINE SESSION for the along-track counter — the origin is
@@ -1885,6 +1890,20 @@ function focusPlaceAt(lat,lng){
   (state.places||[]).forEach(p=>{
     const wantHidden=!(p.lat===lat&&p.lng===lng);
     if(!!p.hidden!==wantHidden){p.hidden=wantHidden;changed=true}
+  });
+  if(!changed)return false;
+  GN&&GN.savePlaces(JSON.stringify(state.places||[]));
+  try{renderMapPlaces()}catch(_){}
+  return true;
+}
+/* 1.268: heading to a signal hides every saved pin, so the previous
+   direction's pin never stands beside the signal ring. Places stay
+   saved; heading back to any of them shows it (focusPlaceAt).
+   Returns whether anything changed. */
+function hideAllPlacePins(){
+  let changed=false;
+  (state.places||[]).forEach(p=>{
+    if(!p.hidden){p.hidden=true;changed=true}
   });
   if(!changed)return false;
   GN&&GN.savePlaces(JSON.stringify(state.places||[]));
