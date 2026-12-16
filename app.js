@@ -92,7 +92,7 @@ function applyStaticLang(){
    1.143, so the exact-match walker missed it at every version bump and
    the footer never translated. The walker skips #appFooter (above) and
    footerPaint owns its text in both languages. */
-const APP_VERSION='1.244';
+const APP_VERSION='1.245';
 function footerPaint(){const f=$('appFooter');if(f)f.textContent=L('الحارس ','The Guardian ')+APP_VERSION+L(' — مشروع مجاني لكل إنسان، في كل بلد.',' — a free project for every human, in every country.')}
 function localizeStyle(st){
   if(uiLang!=='en'||!st)return st;
@@ -191,6 +191,7 @@ function setLang(l){
   // and re-fetch place names in it (interim display is coordinates only,
   // never the previous language's name).
   try{relocalizePackFeature()}catch(e){}
+  try{paintPackResume()}catch(e){} // 1.245
   if(typeof mapObj!=='undefined'&&mapObj)try{refreshMapStyle()}catch(e){}
 }
 
@@ -2175,8 +2176,8 @@ function fillPackCenters(){
   if(coordPlace){const o4=document.createElement('option');o4.value='coords';o4.textContent='🧭 '+coordDisplayName();sel.appendChild(o4);}
   // 1.130: saved places no longer offered as pack centres (Hilal: the list would keep accumulating) — centres are current location or map centre only.
   if(cur)sel.value=cur;
-  const del=$('btnDelCoords');if(del)del.classList.toggle('hidden',!coordPlace); // 1.228
-  const delS=$('btnDelSearch');if(delS)delS.classList.toggle('hidden',!(searchedPlace||lastSearchQuery)); // 1.236
+  const del=$('btnDelCoords');if(del)del.classList.toggle('hidden',!coordPlace||packDownloading); // 1.228; 1.245: result stays until complete/cancel
+  const delS=$('btnDelSearch');if(delS)delS.classList.toggle('hidden',!(searchedPlace||lastSearchQuery)||packDownloading); // 1.236; 1.245
 }
 function refreshPackEst(){
   if(!GN||!GN.packInfo)return;
@@ -2306,18 +2307,151 @@ let partialTiles=0;
 let packQueue=[];
 let packJobRefresh=false,packJobName=''; // 1.132: the running job's kind — updates report in their own counter inside the packs card, never in the download section
 let packJobKey=''; // 1.134: identity of the RUNNING job — a second press for the same pack must not queue a twin that restarts it at 100%
+
+/* 1.245 (Hilal's report): «إيقاف التنزيل (يبقى ما نزل)» then leaving
+   the app — even removing it from Recents — lost the search result
+   and the download looked like it started again. The stopped state
+   (search result / typed coordinates, chosen centre, radius, job and
+   progress) is now saved natively with a synchronous commit on start,
+   on progress and the moment Stop is pressed; on a cold reopen it is
+   restored exactly, the button says «استئناف التنزيل», and resuming
+   skips every tile that already arrived (shared store) without the
+   counter ever falling back to zero. */
+let packResume=null,packCurrentJob=null,packResumeFloor=0,packResumeSavedAt=0;
+function packResumeSnapshot(job){
+  return {v:1,status:'running',
+    job:{name:job.name,lat:job.lat,lng:job.lng,radius:job.radius},
+    centreKind:$('packCenter').value||'loc',
+    query:lastSearchQuery||'',searchInput:($('packSearchInp').value||''),
+    coordInput:($('packCoordInp').value||''),
+    searchedPlace:searchedPlace?{lat:searchedPlace.lat,lng:searchedPlace.lng,name:searchedPlace.name||'',nameLang:searchedPlace.nameLang||''}:null,
+    coordPlace:coordPlace?{lat:coordPlace.lat,lng:coordPlace.lng,placeName:coordPlace.placeName||'',nameLang:coordPlace.nameLang||''}:null,
+    radius:job.radius,done:0,total:0,layer:'',at:Date.now()};
+}
+function validPackResume(st){
+  return !!(st&&st.v===1&&st.job&&isFinite(st.job.lat)&&isFinite(st.job.lng)
+    &&[25,50,500].includes(+st.job.radius)&&typeof st.job.name==='string'&&st.job.name);
+}
+function persistPackResume(force){
+  if(!packResume)return;
+  const now=Date.now();
+  if(!force&&now-packResumeSavedAt<1000)return;
+  packResumeSavedAt=now;packResume.at=now;
+  const json=JSON.stringify(packResume);
+  try{if(GN&&GN.savePackResume)GN.savePackResume(json)}catch(e){}
+  try{localStorage.setItem('packResume',json)}catch(e){}
+}
+function clearPackResume(){
+  packResume=null;packResumeFloor=0;
+  try{if(GN&&GN.clearPackResume)GN.clearPackResume()}catch(e){}
+  try{localStorage.removeItem('packResume')}catch(e){}
+  paintPackResume();
+}
+/* 1.245 (Hilal's addition): the search/coordinate result used for the
+   pack stays visible through downloading, stopping, leaving and
+   returning — it disappears only when that download completes or is
+   cancelled with discard. A different result the user found meanwhile
+   is never touched (coordinates must match the finished job). */
+function clearPackCentreResult(kind,job){
+  let cleared=false;
+  if(kind==='search'&&searchedPlace&&job
+      &&Math.abs(searchedPlace.lat-job.lat)<1e-6&&Math.abs(searchedPlace.lng-job.lng)<1e-6){
+    searchedPlace=null;lastSearchQuery='';
+    $('packSearchInp').value='';$('packSearchRes').innerHTML='';
+    packSearchMsgKind='';packSearchMsgArg='';paintPackSearchMsg();cleared=true;
+  }
+  if(kind==='coords'&&coordPlace&&job
+      &&Math.abs(coordPlace.lat-job.lat)<1e-6&&Math.abs(coordPlace.lng-job.lng)<1e-6){
+    coordPlace=null;$('packCoordInp').value='';
+    packCoordMsgKind='';packCoordMsgArg='';paintPackCoordMsg();cleared=true;
+  }
+  if(cleared){
+    fillPackCenters();
+    if($('packCenter').value==='search'||$('packCenter').value==='coords')$('packCenter').value='loc';
+    refreshPackEst();
+  }
+  return cleared;
+}
+function packResumeMatchesSelection(){
+  if(!packResume||packDownloading)return false;
+  if(+packRadius!==+packResume.radius)return false;
+  const kind=$('packCenter').value||'loc';
+  if(kind!==packResume.centreKind)return false;
+  if(kind==='search'&&searchedPlace)
+    return Math.abs(searchedPlace.lat-packResume.job.lat)<1e-6&&Math.abs(searchedPlace.lng-packResume.job.lng)<1e-6;
+  if(kind==='coords'&&coordPlace)
+    return Math.abs(coordPlace.lat-packResume.job.lat)<1e-6&&Math.abs(coordPlace.lng-packResume.job.lng)<1e-6;
+  return true; // loc / map centre: resume the exact saved centre
+}
+function paintPackResume(){
+  const btn=$('btnDownloadPack');if(!btn)return;
+  if(packResume&&!packDownloading){
+    const done=packResume.done||0,total=packResume.total||0;
+    const pct=total?Math.round(done/total*100):0;
+    $('packProgWrap').classList.remove('hidden');
+    $('packProgBar').style.width=pct+'%';
+    $('packProgTxt').textContent=L('⏸ تنزيل متوقف محفوظ حول «','⏸ Stopped download saved around “')
+      +packResume.job.name+L('» — وصل ','” — reached ')+done+' / '+total+' ('+pct+L('٪','%')
+      +L('). ما نزل باقٍ على هاتفك، والاستئناف يكمل من حيث توقف.',' ). What arrived stays on your phone; resuming continues where it stopped.');
+    if(done>0)partialTiles=Math.max(partialTiles,done);
+  }
+  btn.textContent=packResumeMatchesSelection()
+    ?L('استئناف التنزيل من حيث توقف','Resume the download where it stopped')
+    :L('نزّل الحزمة (طرق متجهية + أقمار — أسماء الأماكن بلغة التطبيق)','Download the pack (vector roads + satellite — place names in the app language)');
+  if(typeof updatePackButtons==='function')updatePackButtons();
+}
+function restorePackResume(){
+  let st=null;
+  try{if(GN&&GN.loadPackResume)st=JSON.parse(GN.loadPackResume()||'null')}catch(e){}
+  if(!validPackResume(st)){try{st=JSON.parse(localStorage.getItem('packResume')||'null')}catch(e){}}
+  if(!validPackResume(st))return false;
+  packResume=st;packResume.status='paused'; // running at kill time = stopped, honestly
+  packResumeFloor=st.done||0;
+  searchedPlace=st.searchedPlace&&isFinite(st.searchedPlace.lat)?st.searchedPlace:null;
+  coordPlace=st.coordPlace&&isFinite(st.coordPlace.lat)?st.coordPlace:null;
+  // 1.245: never lose the result itself — rebuild it from the saved job
+  // if an older/partial state lacks the place object.
+  if(st.centreKind==='search'&&!searchedPlace)
+    searchedPlace={lat:st.job.lat,lng:st.job.lng,name:(st.job.name||'').replace(/\s*\(\d+\s*(?:كم|km)\)\s*$/,''),nameLang:''};
+  if(st.centreKind==='coords'&&!coordPlace)
+    coordPlace={lat:st.job.lat,lng:st.job.lng,placeName:'',nameLang:''};
+  lastSearchQuery=st.query||'';
+  $('packSearchInp').value=st.searchInput||st.query||'';
+  $('packCoordInp').value=st.coordInput||'';
+  packRadius=+st.radius;
+  document.querySelectorAll('.packR').forEach(b=>b.classList.toggle('sel',+b.dataset.r===packRadius));
+  fillPackCenters();
+  const kind=st.centreKind||'loc';
+  $('packCenter').value=(kind==='search'&&searchedPlace)?'search':(kind==='coords'&&coordPlace)?'coords':kind;
+  if(searchedPlace){packSearchMsgKind='centre';paintPackSearchMsg()}
+  if(coordPlace){packCoordMsgKind='centre';packCoordMsgArg='';paintPackCoordMsg()}
+  paintPackResume();refreshPackEst();
+  return true;
+}
 function startPackJob(job){
   packDownloading=true;packJobRefresh=!!job.refresh||!!job.smart;packJobName=job.name||'';packJobKey=job.kind+'|'+job.name;
+  packCurrentJob=job;
+  const plainPack=job.kind==='pack'&&!job.refresh&&!job.smart;
+  if(plainPack){
+    if(job.resume&&validPackResume(packResume)){
+      packResume.status='running';packResumeFloor=packResume.done||0;
+    }else{
+      packResume=job.resumeState&&validPackResume(job.resumeState)?job.resumeState:packResumeSnapshot(job);
+      packResume.status='running';packResume.done=0;packResume.total=0;packResumeFloor=0;
+    }
+    persistPackResume(true); // 1.245: saved before the first tile
+  }
   if(job.refresh){
     $('updProgWrap').classList.remove('hidden');
     $('updProgBar').style.width='0%';
     $('updProgTxt').textContent=job.smart?(L('بدأ تحديث «','Update started for “')+job.name+L('»…','”…')):(L('بدأ تحديث «','Update started for “')+job.name+L('» — يُعاد جلب كل بلاطاتها من جديد…','” — re-fetching all of its tiles…'));
   }else{
     $('packProgWrap').classList.remove('hidden');
-    $('packProgBar').style.width='0%';
+    const rp=plainPack&&packResume&&packResume.total?Math.round((packResume.done||0)/packResume.total*100):0;
+    $('packProgBar').style.width=rp+'%'; // 1.245: resume never shows 0 again
   }
   if(job.kind==='base'){$('packProgTxt').textContent=L('بدأ تنزيل خريطة أساس عُمان…','Started downloading the Oman base map…');GN.downloadBase()}
-  else{if(!job.refresh)$('packProgTxt').textContent=L('بدأ التنزيل حول «','Download started around “')+job.name+L('»…','”…');GN.downloadPack(job.name,job.lat,job.lng,job.radius,!!job.refresh,!!job.smart)}
+  else{if(!job.refresh)$('packProgTxt').textContent=job.resume?L('يُستأنف التنزيل حول «','Resuming the download around “')+job.name+L('» من حيث توقف — ما نزل لا يُنزَّل من جديد…','” where it stopped — what arrived is not downloaded again…'):L('بدأ التنزيل حول «','Download started around “')+job.name+L('»…','”…');GN.downloadPack(job.name,job.lat,job.lng,job.radius,!!job.refresh,!!job.smart,!!job.resume)}
   updatePackButtons();
 }
 function queuePack(job){
@@ -2343,8 +2477,10 @@ function updatePackButtons(){
   // the download card's stop/discard belong to downloads only.
   const updRun=packDownloading&&packJobRefresh;
   $('btnStopPack').style.display=(packDownloading&&!packJobRefresh)?'':'none';
-  $('btnDiscardPack').style.display=((packDownloading&&!packJobRefresh)||(partialTiles>0&&!updRun))?'':'none';
+  $('btnDiscardPack').style.display=((packDownloading&&!packJobRefresh)||(partialTiles>0&&!updRun)||(packResume&&!packDownloading))?'':'none'; // 1.245
   const cu=$('btnCancelUpdate');if(cu)cu.classList.toggle('hidden',!updRun);
+  const delC=$('btnDelCoords');if(delC)delC.classList.toggle('hidden',!coordPlace||packDownloading); // 1.245
+  const delS=$('btnDelSearch');if(delS)delS.classList.toggle('hidden',!(searchedPlace||lastSearchQuery)||packDownloading); // 1.245
 }
 window.__onPackProgress=p=>{
   if(packJobRefresh){
@@ -2356,9 +2492,19 @@ window.__onPackProgress=p=>{
     return;
   }
   $('packProgWrap').classList.remove('hidden');
-  const pct=p.total?Math.round(p.done/p.total*100):0;
+  /* 1.245: on resume the native pass re-scans from the first tile but
+     skips everything already on the phone; the counter shown never
+     falls below where it stopped. */
+  const shownDone=Math.max(p.done,packResumeFloor);
+  const shownTotal=p.total||(packResume?packResume.total:0);
+  if(packResume&&packCurrentJob&&packCurrentJob.kind==='pack'&&!packJobRefresh){
+    packResume.done=Math.max(packResume.done||0,p.done);
+    packResume.total=shownTotal;packResume.layer=p.layer||packResume.layer||'';
+    packResume.status='running';persistPackResume(false);
+  }
+  const pct=shownTotal?Math.round(shownDone/shownTotal*100):0;
   $('packProgBar').style.width=pct+'%';
-  $('packProgTxt').textContent=L('جارٍ التنزيل… ','Downloading… ')+p.done+' / '+p.total+' ('+pct+L('٪','%')+') — '+(p.layer==='sat'?L('طبقة الأقمار','Satellite layer'):(p.layer==='glyphs'?L('خطوط الأسماء العربية','Arabic name fonts'):L('طبقة الطرق المتجهية','Vector roads layer')));
+  $('packProgTxt').textContent=L('جارٍ التنزيل… ','Downloading… ')+shownDone+' / '+shownTotal+' ('+pct+L('٪','%')+') — '+(p.layer==='sat'?L('طبقة الأقمار','Satellite layer'):(p.layer==='glyphs'?L('خطوط الأسماء العربية','Arabic name fonts'):L('طبقة الطرق المتجهية','Vector roads layer')));
   updatePackButtons();
 };
 window.__onPackDone=r=>{
@@ -2366,6 +2512,20 @@ window.__onPackDone=r=>{
   $('btnDownloadPack').disabled=false;
   const PT=packJobRefresh?$('updProgTxt'):$('packProgTxt');
   const PB=packJobRefresh?$('updProgBar'):$('packProgBar');
+  /* 1.245: completion/discard clears the saved stopped state; stop or
+     a lost connection keeps it, with the furthest progress reached. */
+  const plainDone=packCurrentJob&&packCurrentJob.kind==='pack'&&!packJobRefresh;
+  if(plainDone&&(r.ok||r.discarded)){
+    const doneKind=packResume?packResume.centreKind:'',doneJob=packCurrentJob;
+    clearPackResume();
+    clearPackCentreResult(doneKind,doneJob); // 1.245: only now may the result disappear
+  }
+  else if(plainDone&&packResume){
+    packResume.status='paused';
+    packResume.done=Math.max(packResume.done||0,r.tiles||0);
+    persistPackResume(true);
+  }
+  packCurrentJob=null;packResumeFloor=0;
   if(r.discarded){
     PT.textContent=packJobRefresh?L('أُلغي التحديث وحُذفت بلاطات هذه الجلسة.','Update cancelled — this session’s tiles were deleted.'):L('أُلغي التنزيل وحُذفت بلاطات هذه الجلسة.','Download cancelled — this session’s tiles were deleted.');
     PB.style.width='0%';partialTiles=0;
@@ -2396,6 +2556,7 @@ window.__onPackDone=r=>{
     PT.textContent=packJobRefresh?L('تعذّر إكمال التحديث (انقطع الاتصال؟) — ما جُلب حُدّث والباقي بقي صالحًا؛ أعد التحديث لاستكماله.','The update could not finish (connection lost?) — what was fetched is updated and the rest stays valid; run the update again to complete it.'):L('تعذّر إكمال التنزيل (انقطع الاتصال؟) — ما نزل محفوظ، أعد المحاولة لاستكمال الباقي.','The download could not finish (connection lost?) — what arrived is saved; try again to complete the rest.');
   }
   renderPacks();
+  if(packResume&&!packDownloading)paintPackResume(); // 1.245
   // Queue (1.45): a finished download starts the next queued one by itself;
   // any cancel (keep or discard) stops the whole line — predictable.
   if(r.cancelled||r.discarded){packQueue=[]}
@@ -2573,6 +2734,7 @@ window.__onCoordName=function(res){
    centre, selection returns clearly to My current location. */
 function doDeleteCoords(){
   if(!coordPlace)return;
+  if(packResume&&packResume.centreKind==='coords'&&!packDownloading)clearPackResume(); // 1.245
   const wasChosen=$('packCenter').value==='coords';
   coordPlace=null;
   $('packCoordInp').value='';
@@ -2589,6 +2751,7 @@ function doDeleteCoords(){
    My current location. */
 function doDeleteSearch(){
   if(!searchedPlace&&!lastSearchQuery)return;
+  if(packResume&&packResume.centreKind==='search'&&!packDownloading)clearPackResume(); // 1.245
   const wasChosen=$('packCenter').value==='search';
   searchedPlace=null;lastSearchQuery='';
   $('packSearchInp').value='';
@@ -2603,25 +2766,44 @@ $('btnDelSearch').onclick=doDeleteSearch;
 $('btnDelCoords').onclick=doDeleteCoords;
 $('btnPackCoord').onclick=doPackCoords;
 $('packCoordInp').addEventListener('keydown',e=>{if(e.key==='Enter')doPackCoords()});
-$('packCenter').addEventListener('change',refreshPackEst);
+$('packCenter').addEventListener('change',()=>{refreshPackEst();paintPackResume()}); // 1.245
 document.querySelectorAll('.packR').forEach(b=>b.onclick=()=>{
   document.querySelectorAll('.packR').forEach(x=>x.classList.remove('sel'));
-  b.classList.add('sel');packRadius=+b.dataset.r;refreshPackEst();
+  b.classList.add('sel');packRadius=+b.dataset.r;refreshPackEst();paintPackResume(); // 1.245
 });
 $('btnDownloadPack').onclick=()=>{
   if(!GN||!GN.downloadPack)return;
+  /* 1.245: the saved stopped download resumes with its exact centre,
+     radius and progress — even if GPS/map centre moved since. */
+  if(!packDownloading&&packResumeMatchesSelection()){
+    const j=packResume.job;
+    startPackJob({kind:'pack',name:j.name,lat:j.lat,lng:j.lng,radius:+j.radius,resume:true});
+    return;
+  }
   const c=packCenterCoords();
   if(!c){alert(L('لا موقع معروف بعد: فعّل GPS وانتظر ثوانٍ، أو بدّل المركز إلى «مركز الخريطة».','No known location yet: turn on GPS and wait a few seconds, or switch the centre to Map centre.'));return}
   const job={kind:'pack',name:c.name+' ('+packRadius+L(' كم',' km')+')',lat:c.lat,lng:c.lng,radius:packRadius};
+  job.resumeState=packResumeSnapshot(job); // captured now, even if queued
   if(packDownloading){queuePack(job);return}
   startPackJob(job);
 };
-$('btnStopPack').onclick=()=>{if(GN&&GN.cancelPack)GN.cancelPack()};
+$('btnStopPack').onclick=()=>{
+  /* 1.245: the stopped state is committed BEFORE cancelling, so even
+     removing the app from Recents in the same moment keeps it. */
+  if(packResume&&packCurrentJob&&packCurrentJob.kind==='pack'&&!packJobRefresh){
+    packResume.status='paused';persistPackResume(true);
+  }
+  if(GN&&GN.cancelPack)GN.cancelPack();
+};
 $('btnCancelUpdate').onclick=()=>{if(GN&&GN.cancelPack)GN.cancelPack()};
 $('btnDiscardPack').onclick=()=>{
   if(!confirm(L('إلغاء التنزيل وحذف البلاطات التي نزلت في هذه الجلسة؟','Cancel the download and delete the tiles that arrived in this session?')))return;
   if(GN&&GN.cancelPackDiscard)GN.cancelPackDiscard();
-  if(!packDownloading){partialTiles=0;updatePackButtons();$('packProgTxt').textContent=L('أُلغي التنزيل وحُذفت بلاطات هذه الجلسة.','Download cancelled — this session’s tiles were deleted.');$('packProgBar').style.width='0%';setTimeout(renderPacks,400)}
+  if(!packDownloading){
+    const discKind=packResume?packResume.centreKind:'';
+    const discJob=packResume?packResume.job:null;
+    clearPackResume();clearPackCentreResult(discKind,discJob); // 1.245: cancel = result may disappear
+    partialTiles=0;updatePackButtons();$('packProgTxt').textContent=L('أُلغي التنزيل وحُذفت بلاطات هذه الجلسة.','Download cancelled — this session’s tiles were deleted.');$('packProgBar').style.width='0%';setTimeout(renderPacks,400)}
 };
 function fixAgeMs(){return (myLoc&&myLoc.at)?(Date.now()-myLoc.at):Infinity}
 function fmtAge(ms){
@@ -2683,7 +2865,7 @@ function togglePlacesHidden(){placesHidden=!placesHidden;paintPlacesToggle();ret
 $('btnTogglePlaces').onclick=()=>{togglePlacesHidden()};
 $('btnClearTiles').onclick=()=>{
   if(!confirm(L('مسح كل الخرائط المنزّلة وسجلات الحزم؟','Erase all downloaded maps and pack records?')))return;
-  GN.clearTiles();renderPacks();
+  GN.clearTiles();clearPackResume();partialTiles=0;renderPacks();
   refreshMapStyle();
 };
 
@@ -2693,4 +2875,5 @@ $('langClose').onclick=()=>{$('langDlg').classList.add('hidden')};
 $('langDlg').addEventListener('click',e=>{if(e.target===$('langDlg'))$('langDlg').classList.add('hidden')});
 $('langOptAr').onclick=()=>{setLang('ar');$('langDlg').classList.add('hidden')};
 $('langOptEn').onclick=()=>{setLang('en');$('langDlg').classList.add('hidden')};
+restorePackResume(); // 1.245: stopped download survives Recents removal
 setLang(uiLang);

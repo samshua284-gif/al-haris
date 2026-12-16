@@ -794,8 +794,67 @@ public class MainActivity extends Activity {
         /* Only a tile this session CREATED may be discarded with the
            session. A pre-existing tile that was merely refreshed/updated
            is shared with other packs and must survive a discard. */
+        /* 1.245 (Hilal's report): a stopped download must survive the
+           app being removed from Recents. The resume state lives in
+           SharedPreferences (commit(), below) and the list of tiles
+           this download session created lives in an append-only file,
+           so «حذف ما نزل» still deletes exactly those tiles — never a
+           shared tile — after a cold reopen. */
+        private File sessionListFile() {
+            return new File(getFilesDir(), "pack-session-files.txt");
+        }
         private void noteSessionFile(File f, boolean existedBefore) {
-            if (!existedBefore) synchronized (sessionFiles) { sessionFiles.add(f); }
+            if (existedBefore) return;
+            synchronized (sessionFiles) {
+                if (sessionFiles.contains(f)) return;
+                sessionFiles.add(f);
+                try (FileOutputStream out = new FileOutputStream(sessionListFile(), true)) {
+                    out.write((relTilePath(f) + "\n").getBytes("UTF-8"));
+                    out.flush();
+                } catch (Exception ignored) {}
+            }
+        }
+        private void loadSessionFiles() {
+            synchronized (sessionFiles) {
+                if (!sessionFiles.isEmpty()) return;
+                File list = sessionListFile();
+                if (!list.exists()) return;
+                try {
+                    byte[] buf = new byte[(int) Math.min(list.length(), 4 * 1024 * 1024)];
+                    try (FileInputStream in = new FileInputStream(list)) {
+                        int n = in.read(buf);
+                        if (n <= 0) return;
+                        for (String line : new String(buf, 0, n, "UTF-8").split("\n")) {
+                            String rel = line.trim();
+                            if (rel.startsWith("tiles/")) {
+                                File f = new File(getFilesDir(), rel);
+                                if (!sessionFiles.contains(f)) sessionFiles.add(f);
+                            }
+                        }
+                    }
+                } catch (Exception ignored) {}
+            }
+        }
+        private void clearSessionFilesPersisted() {
+            synchronized (sessionFiles) { sessionFiles.clear(); }
+            try { sessionListFile().delete(); } catch (Exception ignored) {}
+        }
+        /* Resume state (search result / centre / radius / progress of a
+           stopped pack download), written with commit() — synchronous —
+           so removing the app from Recents a moment later cannot lose it. */
+        @JavascriptInterface public void savePackResume(String json) {
+            try {
+                G.p(MainActivity.this).edit()
+                        .putString("pack_resume", json == null ? "" : json).commit();
+            } catch (Exception ignored) {}
+        }
+        @JavascriptInterface public String loadPackResume() {
+            try { return G.p(MainActivity.this).getString("pack_resume", ""); }
+            catch (Exception e) { return ""; }
+        }
+        @JavascriptInterface public void clearPackResume() {
+            try { G.p(MainActivity.this).edit().remove("pack_resume").commit(); }
+            catch (Exception ignored) {}
         }
         private String relTilePath(File f) {
             String pp = f.getPath();
@@ -831,15 +890,22 @@ public class MainActivity extends Activity {
             if (mine.isEmpty()) return;
             java.util.HashSet<String> keep = keepTilePaths(-1);
             for (File f : mine) if (!keep.contains(relTilePath(f))) f.delete();
+            try { sessionListFile().delete(); } catch (Exception ignored) {}
         }
 
         @JavascriptInterface public void downloadPack(final String name, final double lat,
                                                        final double lng, final int radiusKm,
                                                        final boolean refresh,
-                                                       final boolean smart) {
+                                                       final boolean smart,
+                                                       final boolean resume) {
             if (packThread != null && packThread.isAlive()) return;
             packCancel = false; packDiscard = false;
-            synchronized (sessionFiles) { sessionFiles.clear(); }
+            /* 1.245: resuming a stopped download keeps its session tile
+               list (loaded from disk after a cold reopen); a brand-new
+               plain download starts a fresh list. Smart/full updates of
+               a registered pack never clear a paused download's list. */
+            if (resume) loadSessionFiles();
+            else if (!refresh && !smart) clearSessionFilesPersisted();
             packThread = new Thread(() -> {
                 if (smart) { smartPackDownload(name, lat, lng, radiusKm); return; }
                 String[] layers = { "vec", "sat" };
@@ -942,6 +1008,7 @@ public class MainActivity extends Activity {
                         o.put("mb", Math.round(bytes / 104857.6) / 10.0);
                     }
                 } catch (Exception ignored) {}
+                if (!packCancel && !aborted && !packDiscard) clearSessionFilesPersisted(); // 1.245: completed — nothing left to discard
                 saveTileETags(); // 1.133: persist sat fingerprints gathered this run
                 saveTileVerified(); // 1.141
             pushJs("window.__onPackDone&&window.__onPackDone(" + o.toString() + ")");
@@ -1244,7 +1311,7 @@ public class MainActivity extends Activity {
         @JavascriptInterface public void downloadBase() {
             if (packThread != null && packThread.isAlive()) return;
             packCancel = false; packDiscard = false;
-            synchronized (sessionFiles) { sessionFiles.clear(); }
+            clearSessionFilesPersisted();
             packThread = new Thread(() -> {
                 final int total = countBbox(true) + countBbox(false) + missingGlyphs().size();
                 int done = 0, fails = 0, consecFails = 0, fresh = 0;
@@ -1325,6 +1392,7 @@ public class MainActivity extends Activity {
             if (packThread != null && packThread.isAlive()) {
                 packDiscard = true; packCancel = true;
             } else {
+                loadSessionFiles(); // 1.245: after a cold reopen the list is on disk
                 discardSessionFiles(); // 1.244: shared tiles survive
             }
         }
@@ -1365,6 +1433,7 @@ public class MainActivity extends Activity {
                     sp.edit().putString("packs", packs.toString()).apply();
                 o.put("packs", packs);
                 o.put("tilesMB", Math.round(dirSize(new File(getFilesDir(), "tiles")) / 104857.6) / 10.0);
+                loadSessionFiles(); // 1.245: partial count survives Recents removal
                 int partial = 0;
                 synchronized (sessionFiles) { for (File f : sessionFiles) if (f.exists()) partial++; }
                 o.put("partialTiles", partial);
@@ -1447,7 +1516,9 @@ public class MainActivity extends Activity {
             new File(getFilesDir(), "tile-etags.json").delete();
             new File(getFilesDir(), "tile-verified.json").delete();
             verifiedDirty = false;
-            G.p(MainActivity.this).edit().putString("packs", "[]").apply();
+            clearSessionFilesPersisted(); // 1.245
+            G.p(MainActivity.this).edit().putString("packs", "[]")
+                    .remove("pack_resume").commit();
         }
     }
 
