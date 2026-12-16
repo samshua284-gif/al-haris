@@ -92,7 +92,7 @@ function applyStaticLang(){
    1.143, so the exact-match walker missed it at every version bump and
    the footer never translated. The walker skips #appFooter (above) and
    footerPaint owns its text in both languages. */
-const APP_VERSION='1.273';
+const APP_VERSION='1.274';
 function footerPaint(){const f=$('appFooter');if(f)f.textContent=L('الحارس ','The Guardian ')+APP_VERSION+L(' — مشروع مجاني لكل إنسان، في كل بلد.',' — a free project for every human, in every country.')}
 function localizeStyle(st){
   if(uiLang!=='en'||!st)return st;
@@ -2077,22 +2077,34 @@ function ensureNavLine(){
   try{
     if(!mapObj.getSource('navlinesrc')){
       mapObj.addSource('navlinesrc',{type:'geojson',data:{type:'Feature',geometry:{type:'LineString',coordinates:[]}}});
+      /* 1.274 (Hilal's order: «اجعليه أخضر مضي شفاف في مسار
+         الدبوس والسهم وعند الانحراف اصفر شفاف كالسهم عند
+         الانحراف»): the dashed line is now luminous and
+         transparent — a wide blurred glow in the arrow's own
+         colour under a bright transparent core, so the map shows
+         through it and it glows like the arrow itself: luminous
+         transparent green while straight, transparent yellow
+         while deviated. */
       mapObj.addLayer({id:'navlinecase',type:'line',source:'navlinesrc',
         layout:{'line-cap':'round','line-join':'round'},
-        paint:{'line-color':'rgba(10,14,24,.55)','line-width':5,'line-dasharray':[2.2,1.6]}});
+        paint:{'line-color':'rgba(255,217,77,.30)','line-width':9,'line-blur':4,'line-dasharray':[2.2,1.6],'line-opacity':.55}});
       mapObj.addLayer({id:'navline',type:'line',source:'navlinesrc',
         layout:{'line-cap':'round','line-join':'round'},
-        paint:{'line-color':'#ffd94d','line-width':2.6,'line-dasharray':[2.2,1.6],'line-opacity':.95}});
+        paint:{'line-color':'rgba(255,217,77,.60)','line-width':3,'line-dasharray':[2.2,1.6],'line-opacity':.85}});
       renderNavLine._sig='';renderNavLine._col='';
     }
     return true;
   }catch(e){return false}
 }
 function navLinePaint(){
-  const col=(typeof ptrGreen!=='undefined'&&ptrGreen)?'#3dff7a':'#ffd94d';
+  const green=(typeof ptrGreen!=='undefined'&&ptrGreen);
+  const col=green?'rgba(61,255,122,.65)':'rgba(255,217,77,.60)';
+  const glow=green?'rgba(61,255,122,.35)':'rgba(255,217,77,.30)';
   if(renderNavLine._col===col)return;
   if(!ensureNavLine())return;
-  try{mapObj.setPaintProperty('navline','line-color',col);renderNavLine._col=col}catch(e){}
+  try{mapObj.setPaintProperty('navline','line-color',col);
+      mapObj.setPaintProperty('navlinecase','line-color',glow);
+      renderNavLine._col=col}catch(e){}
 }
 function renderNavLine(){
   if(!mapObj)return;
