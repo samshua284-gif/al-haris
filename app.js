@@ -92,7 +92,7 @@ function applyStaticLang(){
    1.143, so the exact-match walker missed it at every version bump and
    the footer never translated. The walker skips #appFooter (above) and
    footerPaint owns its text in both languages. */
-const APP_VERSION='1.250';
+const APP_VERSION='1.251';
 function footerPaint(){const f=$('appFooter');if(f)f.textContent=L('الحارس ','The Guardian ')+APP_VERSION+L(' — مشروع مجاني لكل إنسان، في كل بلد.',' — a free project for every human, in every country.')}
 function localizeStyle(st){
   if(uiLang!=='en'||!st)return st;
@@ -1710,6 +1710,24 @@ function unhidePlaceAt(lat,lng){
   try{renderMapPlaces()}catch(_){}
   return true;
 }
+/* 1.251 (Hilal's order): hiding the pin hides the yellow target ring
+   with it — the ring never stays alone on the map. The ring is drawn
+   by updateNav for the armed navTarget, so it is gated on the target
+   place's visibility: hidden place at the target coordinates (and no
+   visible place there) means no ring. Signal targets (kind 'w') are
+   not places and keep their ring. Returning un-hides the place
+   (1.250), so pin + ring come back together. */
+function navTargetHidden(){
+  if(!navTarget||navKind==='w')return false;
+  let hidden=false;
+  for(const p of (state.places||[])){
+    if(p.lat===navTarget.lat&&p.lng===navTarget.lng){
+      if(!p.hidden)return false;
+      hidden=true;
+    }
+  }
+  return hidden;
+}
 function renderMapPlaces(){
   if(!mapObj||placeEditOpen)return;
   mapMarkers.forEach(m=>m.remove());mapMarkers=[];
@@ -1762,6 +1780,7 @@ function renderMapPlaces(){
       try{renderMapPlaces()}catch(_){}
       try{renderPlaces()}catch(_){}
       try{renderArrow()}catch(_){}
+      try{updateNav()}catch(_){} // 1.251: the yellow ring leaves with the pin, at once
     });
     dv.appendChild(del);pop.setDOMContent(dv);
     const mk=new maplibregl.Marker({element:el,anchor:'bottom'}).setLngLat([p.lng,p.lat])
@@ -2022,7 +2041,10 @@ function updateNav(){
   // 1.164: the free-floating gold dart (1.72's screen-space head) is
   // retired — Hilal found it unstable and designed its successor himself:
   // the dot-glued pointer (updatePtr above). The target ring stays.
-  if(!navTgtMarker){
+  // 1.251: a hidden pin takes its yellow ring with it (navTargetHidden).
+  if(navTargetHidden()){
+    if(navTgtMarker){navTgtMarker.remove();navTgtMarker=null}
+  }else if(!navTgtMarker){
     const te=document.createElement('div');te.className='navTgt';te.innerHTML='<span></span>';
     navTgtMarker=new maplibregl.Marker({element:te,anchor:'center'}).setLngLat([navTarget.lng,navTarget.lat]).addTo(mapObj);
   }else navTgtMarker.setLngLat([navTarget.lng,navTarget.lat]);
