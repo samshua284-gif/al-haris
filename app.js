@@ -47,7 +47,7 @@ const AR2EN={
 'حزمة ٥٠٠ كم «ذكية»: أدقّ التفاصيل قرب المركز، وتقلّ تدريجيًا كلما ابتعدت — فتبقى بحجم معقول بدل أكثر من غيغا.':'The 500 km pack is "smart": finest detail near the centre, easing off as you go further — so it stays a reasonable size instead of over a gigabyte.',
 'نزّل الحزمة (طرق متجهية + أقمار — أسماء الأماكن بلغة التطبيق)':'Download the pack (vector roads + satellite — place names in the app language)',
 'إيقاف التنزيل (يبقى ما نزل)':'Stop download (keep what arrived)','إلغاء التنزيل (حذف ما نزل)':'Cancel download (delete what arrived)',
-'حزمي المنزّلة':'My downloaded packs','إيقاف التحديث':'Stop update',
+'حزمي المنزّلة':'My downloaded packs','اضغط الحزمة لمعاينة موقعها على الخريطة — معاينة فقط، لا يتغيّر موقعك ولا هدفك.':'Tap a pack to preview its place on the map — preview only; your location and target do not change.','إيقاف التحديث':'Stop update',
 'مسح كل الخرائط المنزّلة':'Erase all downloaded maps','منارة وبطاقة هوية':'Beacon & ID card',
 'المنارة: صوت إنذار ووميض شاشة يدلّ المنقذين عليك في الظلام. وبطاقة الهوية تحمل اسمك وآخر موقع معروف لمن يجد هاتفك.':'The beacon: an alarm sound and a flashing screen to guide rescuers to you in the dark. The ID card carries your name and last known location for whoever finds your phone.',
 'تشغيل المنارة':'Start the beacon','إيقاف المنارة':'Stop the beacon',
@@ -92,7 +92,7 @@ function applyStaticLang(){
    1.143, so the exact-match walker missed it at every version bump and
    the footer never translated. The walker skips #appFooter (above) and
    footerPaint owns its text in both languages. */
-const APP_VERSION='1.229';
+const APP_VERSION='1.230';
 function footerPaint(){const f=$('appFooter');if(f)f.textContent=L('الحارس ','The Guardian ')+APP_VERSION+L(' — مشروع مجاني لكل إنسان، في كل بلد.',' — a free project for every human, in every country.')}
 function localizeStyle(st){
   if(uiLang!=='en'||!st)return st;
@@ -2058,6 +2058,37 @@ function refreshPackEst(){
       +(packRadius>=500?L(' ⚠️ تنبيه قبل التنزيل: حزمة كبيرة — على اتصال بطيء قد تأخذ نحو ',' ⚠️ Before downloading: a large pack — on a slow connection it may take about ')+Math.max(1,Math.round(info.mb/2))+L(' دقيقة، وعلى واي فاي سريع نحو ',' minutes, on fast Wi-Fi about ')+Math.max(1,Math.round(info.mb/15))+L(' دقيقة، وقد يكبر الحجم في المدن الكثيفة. نزّلها على واي فاي إن أمكن، وتأكد من مساحة هاتفك.',' minutes, and size can grow in dense cities. Download on Wi-Fi if you can, and check your phone space.'):'');
   }catch(e){$('packEst').textContent=''}
 }
+/* 1.230 (Hilal's order): tapping a downloaded pack previews its place —
+   the camera flies to the pack centre at a zoom fitting its range
+   (25/50/500 km). Preview ONLY: navTarget, myLoc and downloads are
+   untouched. Travel by flyTo + cameraForBounds, never fitBounds
+   (1.178: fitBounds settles unpainted on this WebView). */
+function packPreviewZoom(lat,radiusKm){
+  const r=Math.max(1,radiusKm||25);
+  const dLat=r/111.32;
+  const dLng=r/(111.32*Math.max(0.2,Math.cos(lat*Math.PI/180)));
+  return {dLat:dLat,dLng:dLng,fallback:(r>=500?7:(r>=50?9:10))};
+}
+function previewPack(pk){
+  if(!pk||!isFinite(pk.lat)||!isFinite(pk.lng))return;
+  const card=$('mapCard');if(card)card.scrollIntoView({behavior:'smooth'});
+  let n=0;
+  const iv=setInterval(()=>{
+    n++;
+    if(mapObj){clearInterval(iv);
+      const b=packPreviewZoom(pk.lat,pk.radiusKm);
+      let zoom=b.fallback;
+      try{
+        const cam=mapObj.cameraForBounds([[pk.lng-b.dLng,pk.lat-b.dLat],[pk.lng+b.dLng,pk.lat+b.dLat]],{padding:40});
+        if(cam&&isFinite(cam.zoom))zoom=Math.max(7,Math.min(14,cam.zoom));
+      }catch(e){}
+      try{mapObj.flyTo({center:[pk.lng,pk.lat],zoom:zoom})}catch(e){}
+      try{mapObj.once('moveend',()=>{try{mapObj.triggerRepaint()}catch(e){}})}catch(e){}
+      healMapSoon();
+    }
+    else if(n>24)clearInterval(iv);
+  },150);
+}
 function renderPacks(){
   if(!GN||!GN.listPacks)return;
   let data={};try{data=JSON.parse(GN.listPacks())}catch(e){}
@@ -2065,7 +2096,11 @@ function renderPacks(){
   (data.packs||[]).forEach((pk,i)=>{
     const row=document.createElement('div');row.className='row spread';
     const d=new Date(pk.at);
-    row.innerHTML='<span class="grow">🗺️ '+pk.name+L(' — نطاق ',' — range ')+pk.radiusKm+L(' كم · ',' km · ')+pk.mb+L(' ميغا · ',' MB · ')+d.toLocaleDateString(uiLang==='en'?'en':'ar')+'</span>';
+    const label=document.createElement('span');label.className='grow';label.style.cursor='pointer';
+    label.title=L('معاينة على الخريطة','Preview on map');
+    label.textContent='🗺️ '+pk.name+L(' — نطاق ',' — range ')+pk.radiusKm+L(' كم · ',' km · ')+pk.mb+L(' ميغا · ',' MB · ')+d.toLocaleDateString(uiLang==='en'?'en':'ar');
+    label.onclick=()=>previewPack(pk); // 1.230: preview only — update/delete buttons stay separate and never preview
+    row.appendChild(label);
     const upd=document.createElement('button');upd.className='btn small';upd.textContent=L('تحديث','Update');
     upd.onclick=()=>{
       // 1.133: SMART update — native checks first (vec build stamp +
