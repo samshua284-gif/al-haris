@@ -92,7 +92,7 @@ function applyStaticLang(){
    1.143, so the exact-match walker missed it at every version bump and
    the footer never translated. The walker skips #appFooter (above) and
    footerPaint owns its text in both languages. */
-const APP_VERSION='1.276';
+const APP_VERSION='1.277';
 function footerPaint(){const f=$('appFooter');if(f)f.textContent=L('الحارس ','The Guardian ')+APP_VERSION+L(' — مشروع مجاني لكل إنسان، في كل بلد.',' — a free project for every human, in every country.')}
 function localizeStyle(st){
   if(uiLang!=='en'||!st)return st;
@@ -461,7 +461,16 @@ function scheduleAzRender(){
   if((typeof mapGesturing!=='undefined'&&mapGesturing)||(typeof mapObj!=='undefined'&&mapObj&&mapObj.isZooming&&mapObj.isZooming())){azDeferred=true;return}
   if(azRenderPending)return;
   const paint=()=>{azRenderPending=false;
-    if(typeof curPage!=='undefined'&&curPage==='map'){renderCompass();applyHeadingUp();updatePtr()}
+    /* 1.277 (Hilal's addition: the dashed line does not appear in
+       sitting mode either). renderNavLine only ran on location
+       fixes (renderMapUser/updateNav) — sitting, fixes throttle to
+       a standstill (1 m min-distance), so a line armed or wiped by
+       a style switch while sitting was never uploaded until he
+       walked. The azimuth paint runs sitting or walking, so the
+       line renders here too; renderNavLine itself is signature-
+       gated and uploads geometry only on a real change, so this
+       costs nothing per frame. */
+    if(typeof curPage!=='undefined'&&curPage==='map'){renderCompass();applyHeadingUp();updatePtr();renderNavLine()}
     else{renderArrow();renderHomeArrow()}};
   if(typeof requestAnimationFrame!=='function'){paint();return}
   azRenderPending=true;
@@ -2465,6 +2474,22 @@ function updatePtr(){
       else ptrFrozenKey=key;
     }else ptr._nearAlignSince=0;
   }
+  /* 1.277 (Hilal: now the arrow does not move after the map freeze
+     in sitting mode). Cause: the arrow's aim was the PIN bearing,
+     and 1.276 froze the map pin-up sitting, so the screen angle
+     (pin bearing - map bearing) was pinned at up however he turned
+     the phone. Fix: stationary (the same proven 1.275 dispWalking
+     detector, no new gate) the arrow aims at his smoothed phone
+     front instead — the map stays frozen pin-up (1.276 untouched)
+     while the arrow swings with the phone: facing the pin it sits
+     up green, turned away it points where he faces, yellow (the
+     colour judge already weighs the phone front 3x stationary).
+     The arrival freeze below is bypassed sitting: it exists
+     against GPS bearing wander, and the compass aim does not
+     wander with the fix. The moment real walking is detected the
+     aim returns to the pin bearing exactly as before, gliding
+     from wherever the arrow points. */
+  const sitAim=((typeof dispWalking!=='undefined'&&!dispWalking)&&ptr._smPh!=null)?ptr._smPh:null;
   // 1.238 (Hilal's report, 2026-12-16: two days earlier the arrow came
   // out with the dot near him): when the FIRST fix for a target already
   // lies inside R — or a new target is armed inside R — the freeze
@@ -2472,7 +2497,7 @@ function updatePtr(){
   // pointer showed unrotated (pointing up) or with the previous
   // target's stale angle. That first inside-R update now falls through
   // and seeds the angle once; every later inside-R update holds it.
-  if(inR&&!nearLive&&ptrSmooth!=null&&(ptrFrozenKey===key||angDiff((tb-mapObj.getBearing()+360)%360,(ptrSmooth+360)%360)<=2)){
+  if(sitAim==null&&inR&&!nearLive&&ptrSmooth!=null&&(ptrFrozenKey===key||angDiff((tb-mapObj.getBearing()+360)%360,(ptrSmooth+360)%360)<=2)){
     /* 1.263: the freeze held the SCREEN angle and returned without
        touching the transform — while 1.262 made the map itself rotate
        near the pin, so the frozen arrow parted from the pin as the
@@ -2485,9 +2510,9 @@ function updatePtr(){
     ptrSmooth=(ptrFrozenGeo-mapObj.getBearing()+360)%360;
     ptr.style.transform='translate(-50%,-50%) rotate('+ptrSmooth+'deg)';
     ptr.style.opacity=ddPtr<=12?'.25':'1';return}
-  if(nearLive){ptrFrozenKey='';ptrFrozenGeo=null} // 1.260: re-freeze only once re-aimed (error<=2 above)
-  ptrFrozen=inR&&!nearLive;
-  const raw=tb-mapObj.getBearing();
+  if(nearLive||sitAim!=null){ptrFrozenKey='';ptrFrozenGeo=null} // 1.260: re-freeze only once re-aimed (error<=2 above); 1.277: sitting compass aim never freezes
+  ptrFrozen=sitAim==null&&inR&&!nearLive;
+  const raw=(sitAim!=null?sitAim:tb)-mapObj.getBearing(); // 1.277: sitting aim = phone front; walking aim = pin
   // 1.248: TIME-based glide (was per-call: while walking, azimuth is
   // steady so calls came only on the 1 s fix and the arrow crept
   // 15-40%/s — seconds late to the pin). Tau by range (near = noisier
@@ -2510,6 +2535,7 @@ function updatePtr(){
     let tau=ddPtr<=12?(Math.abs(ptrErr)>45?0.25:0.9):(ddPtr<25?0.35:0.4); // 1.264: <=12 m re-aim slow vs wander, fast reflection
     const still=!(gpsCourse!=null&&Date.now()-gpsCourseTs<8000);
     if(still)tau=Math.abs(ptrErr)>25?0.35:(Math.abs(ptrErr)>5?0.55:Math.max(tau,1.4));
+    if(sitAim!=null)tau=0.1; // 1.277: _smPh is already smoothed (tau 0.6); the glide must not lag the phone twice
     const f=1-Math.exp(-dtP/tau);
     let ptrStep=ptrErr*f;
     const ptrMax=Math.min(4,240*Math.max(dtRaw,0.001));
