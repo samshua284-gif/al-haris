@@ -92,7 +92,7 @@ function applyStaticLang(){
    1.143, so the exact-match walker missed it at every version bump and
    the footer never translated. The walker skips #appFooter (above) and
    footerPaint owns its text in both languages. */
-const APP_VERSION='1.248';
+const APP_VERSION='1.249';
 function footerPaint(){const f=$('appFooter');if(f)f.textContent=L('الحارس ','The Guardian ')+APP_VERSION+L(' — مشروع مجاني لكل إنسان، في كل بلد.',' — a free project for every human, in every country.')}
 function localizeStyle(st){
   if(uiLang!=='en'||!st)return st;
@@ -1659,7 +1659,6 @@ function initMap(){
       // hunt was removed for good at Hilal's order — the hunt is over.)
 
       mapObj.on('moveend',()=>{if($('packCenter').value==='center')refreshPackEst()});
-      setTimeout(()=>{if(!mapStyleOk&&mapObj)$('mapView').insertAdjacentHTML('beforeend','<div class="mapWarn">'+L('المحرك المتجهي لم يكتمل تحميله — إن بقيت الخريطة فارغة أخبر جدّتك.','The vector engine did not finish loading — if the map stays empty, tell Grandma.')+'</div>')},8000);
     }catch(e){
       $('mapView').innerHTML='<p class="dim" style="padding:16px">'+L('محرك الخريطة المتجهية (WebGL) لا يعمل على هذا الهاتف — أخبر جدّتك لتعيد المحرك القديم.','The vector map engine (WebGL) does not work on this phone — tell Grandma to bring back the old engine.')+'</p>';
     }

@@ -17,6 +17,6 @@ cp build/app-unsigned.apk build/app.apk
 (cd build/dex && zip -q ../app.apk classes.dex)
 "$BT/zipalign" -f -p 4 build/app.apk build/app-aligned.apk
 "$BT/apksigner" sign --ks android/guardian-release.keystore --ks-pass "pass:$PASS" --key-pass "pass:$PASS" \
-    --out guardian-1.248.apk build/app-aligned.apk
-"$BT/apksigner" verify --print-certs guardian-1.248.apk | head -3
-ls -la guardian-1.248.apk
+    --out guardian-1.249.apk build/app-aligned.apk
+"$BT/apksigner" verify --print-certs guardian-1.249.apk | head -3
+ls -la guardian-1.249.apk
