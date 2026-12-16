@@ -92,7 +92,7 @@ function applyStaticLang(){
    1.143, so the exact-match walker missed it at every version bump and
    the footer never translated. The walker skips #appFooter (above) and
    footerPaint owns its text in both languages. */
-const APP_VERSION='1.255';
+const APP_VERSION='1.256';
 function footerPaint(){const f=$('appFooter');if(f)f.textContent=L('الحارس ','The Guardian ')+APP_VERSION+L(' — مشروع مجاني لكل إنسان، في كل بلد.',' — a free project for every human, in every country.')}
 function localizeStyle(st){
   if(uiLang!=='en'||!st)return st;
@@ -442,34 +442,56 @@ let azNative=null,azNativeTs=0;
 window.__onAz=a=>{if(isFinite(a)){azNative=+a;azNativeTs=Date.now();renderCompass();renderArrow();renderHomeArrow();applyHeadingUp();updatePtr()}};
 function phoneHeading(){return (azNative!=null&&Date.now()-azNativeTs<3000)?azNative:heading}
 let calmBeyondSince=0,calmBeyondDir=0,bearingAnim=false,bearingAnimN=0,bearingStepTs=0;
+let mapGreenLock=false;
 function bearingRetry(){if(bearingAnim||typeof requestAnimationFrame!=='function')return;
   if(++bearingAnimN>180)return; /* ~3 s of frames, then wait for the next sensor call */
   bearingAnim=true;requestAnimationFrame(()=>{bearingAnim=false;applyHeadingUp()})}
+/* 1.256 (Hilal: now the map moves too much — fix the map while the
+   arrow is green, and on deviation the arrow changes with the map
+   toward the pin without the map oscillating). The 1.255 fast chase
+   (5 deg band, 200 ms proof) followed every azimuth wobble while he
+   walked straight at the pin. Now the SAME alignment that turns the
+   arrow green (ptrHeading vs pin bearing, 21/25 deg hysteresis as in
+   updatePtr) LOCKS the map: while green the bearing is held exactly,
+   sensor noise inside the green band moves nothing, and the arrow
+   alone re-aims at the pin on the still map. On a real deviation
+   (alignment >=25 deg, arrow back to yellow) the map turns with him
+   toward the pin again, but damped against oscillation: 8 deg band,
+   350 ms same-direction proof for turns under 30 deg, glide capped
+   at <=3 deg a frame (<=180 deg/s) — a sustained turn is followed in
+   one smooth sweep, alternating sensor noise never accumulates. */
+function mapAlignmentGreen(){
+  try{
+    if(!navTarget||!myLoc||navTargetHidden()){mapGreenLock=false;return false}
+    const ploc=(typeof dispLoc!=='undefined'&&dispLoc)?dispLoc:myLoc;
+    const tb=brg(ploc.lat,ploc.lng,navTarget.lat,navTarget.lng);
+    const ph=ptrHeading();if(ph==null){mapGreenLock=false;return false}
+    const d=Math.abs(((ph-tb+540)%360)-180);
+    if(!mapGreenLock&&d<=21)mapGreenLock=true;
+    else if(mapGreenLock&&d>=25)mapGreenLock=false;
+    return mapGreenLock;
+  }catch(e){return false}
+}
 function applyHeadingUp(){if(!headingUp||!mapObj)return;const eh=effHeading();if(eh==null)return;
-  // 1.176 calm rule kept: the applied bearing is a HELD reference and
-  // shiver inside the band never moves the map. 1.255 (Hilal: the map
-  // answers late when he turns/deviates, and the arrow jumps): band
-  // 8->5 deg, proof 600->200 ms, a deliberate turn (>=25 deg) needs no
-  // proof, and the bearing GLIDES in capped steps (<=4 deg a frame,
-  // rAF-continued even if the azimuth sensor goes quiet because he
-  // holds the new direction) set directly instead of easeTo chasing
-  // its own 200 ms animation — fast to follow, never a jump.
   if(lastBearingApplied==null){lastBearingApplied=eh;try{mapObj.easeTo({bearing:eh,duration:150})}catch(e){}return}
+  // Green lock: straight at the pin, the map is FIXED — no bearing
+  // writes at all until a real deviation releases it.
+  if(mapAlignmentGreen()){calmBeyondSince=0;calmBeyondDir=0;bearingAnimN=0;bearingStepTs=0;return}
   const err=((eh-lastBearingApplied+540)%360)-180;
-  if(Math.abs(err)<=5){calmBeyondSince=0;calmBeyondDir=0;bearingAnimN=0;return}
+  if(Math.abs(err)<=8){calmBeyondSince=0;calmBeyondDir=0;bearingAnimN=0;return}
   const dir=err>0?1:-1,now=Date.now();
-  if(Math.abs(err)<25){
+  if(Math.abs(err)<30){
     if(dir!==calmBeyondDir){calmBeyondDir=dir;calmBeyondSince=now;bearingRetry();return}
-    if(now-calmBeyondSince<200){bearingRetry();return}
+    if(now-calmBeyondSince<350){bearingRetry();return}
   }
-  let step=err*(Math.abs(err)>=25?0.65:0.45);
-  const stepCap=Math.min(4,240*Math.max(bearingStepTs?(now-bearingStepTs)/1000:1,0.001));
+  let step=err*(Math.abs(err)>=30?0.5:0.35);
+  const stepCap=Math.min(3,180*Math.max(bearingStepTs?(now-bearingStepTs)/1000:1,0.001));
   bearingStepTs=now;
   if(step>stepCap)step=stepCap;else if(step<-stepCap)step=-stepCap;
   lastBearingApplied=(lastBearingApplied+step+360)%360;
   try{if(mapObj.setBearing)mapObj.setBearing(lastBearingApplied);
       else mapObj.easeTo({bearing:lastBearingApplied,duration:120})}catch(e){}
-  if(Math.abs(((eh-lastBearingApplied+540)%360)-180)>5)bearingRetry();else bearingAnimN=0}
+  if(Math.abs(((eh-lastBearingApplied+540)%360)-180)>8)bearingRetry();else bearingAnimN=0}
 window.addEventListener('deviceorientation',e=>{if(e.alpha!=null){heading=360-e.alpha;renderArrow();renderHomeArrow();applyHeadingUp();renderCompass();updatePtr()}});
 
 /* ---------- SOS panels ---------- */
@@ -2764,7 +2786,7 @@ $('btnOpenMapDl').onclick=()=>{showPage('map');setTimeout(()=>{const el=$('packC
 $('btnBackFromMap').onclick=()=>showPage('home');
 $('btnLayerRoads').onclick=()=>setMapLayer(false);
 $('btnLayerSat').onclick=()=>setMapLayer(true);
-$('btnHeadingUp').onclick=()=>{headingUp=!headingUp;$('btnHeadingUp').classList.toggle('gold',headingUp);lastBearingApplied=null;if(headingUp){applyHeadingUp()}else if(mapObj){try{mapObj.easeTo({bearing:0,duration:300})}catch(e){}}};
+$('btnHeadingUp').onclick=()=>{headingUp=!headingUp;$('btnHeadingUp').classList.toggle('gold',headingUp);lastBearingApplied=null;mapGreenLock=false;if(headingUp){applyHeadingUp()}else if(mapObj){try{mapObj.easeTo({bearing:0,duration:300})}catch(e){}}};
 $('btnMyLoc').onclick=()=>{
   hidePackPreviewDot(); // 1.232: returning to my place ends the pack preview dot
   if(!myLoc){if(GN&&GN.requestLocation)GN.requestLocation();alert(L('لا إشارة GPS بعد: امنح التطبيق إذن الموقع وفعّل GPS ثم انتظر ثوانٍ.','No GPS signal yet: grant the app location permission, turn on GPS, then wait a few seconds.'));return}
