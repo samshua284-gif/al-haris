@@ -70,7 +70,7 @@ body.mapfs #tabbar{display:none}
 .mapcard.fs::before,.mapcard.fs::after{display:none}
 .mapcard.fs .row{padding:4px 8px}
 .mapcard.fs #mapView{flex:1;height:auto;min-height:0;border-radius:0}
-.mapcard.fs .cardHead,.mapcard.fs .dim,.mapcard.fs #locStatus,.mapcard.fs #mapStats{display:none}
+.mapcard.fs .cardHead,.mapcard.fs .dim,.mapcard.fs #locStatus,.mapcard.fs #mapStats,.mapcard.fs #btnLocSettings{display:none}
 @keyframes flashB{0%,100%{box-shadow:none}30%{box-shadow:0 0 0 2px #ffd977,0 0 22px rgba(255,217,119,.45)}}
 .card.flash{animation:flashB 1.4s ease}
 #homeArrowGlyph,#homeArrowText{cursor:pointer}

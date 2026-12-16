@@ -4,6 +4,7 @@ const GN=window.GN||null;
 const ART=window.ART||null;
 const J=(s,d)=>{try{return JSON.parse(s)}catch(e){return d}};
 let state={},sig={},myLoc=null,heading=null,beaconOn=false,setupFilled=false;
+let startupPinsHidden=false; // 1.278: hide saved pins once per fresh open
 
 /* ---------- i18n (1.138, Hilal's order): Arabic + English ----------
    uiLang persists on the phone; L(ar,en) picks per call site; static
@@ -92,7 +93,7 @@ function applyStaticLang(){
    1.143, so the exact-match walker missed it at every version bump and
    the footer never translated. The walker skips #appFooter (above) and
    footerPaint owns its text in both languages. */
-const APP_VERSION='1.277';
+const APP_VERSION='1.278';
 function footerPaint(){const f=$('appFooter');if(f)f.textContent=L('الحارس ','The Guardian ')+APP_VERSION+L(' — مشروع مجاني لكل إنسان، في كل بلد.',' — a free project for every human, in every country.')}
 function localizeStyle(st){
   if(uiLang!=='en'||!st)return st;
@@ -672,6 +673,7 @@ function renderFlickers(){
 function refresh(){
   if(GN){
     sig=J(GN.getSignal(),{});state=J(GN.getState(),{});
+    hidePinsOnStartup(); // 1.278: a pin left visible at close stays hidden on reopen
     const loc=J(GN.getLocation(),{});if(loc.lat)myLoc=loc;
     if(!setupFilled&&(state.name!==undefined||state.template!==undefined)){fillSetup();setupFilled=true}
     try{relocalizePlaceNames()}catch(e){}
@@ -690,6 +692,7 @@ function refresh(){
     ?(L('✈ وضع الطيران مفعّل — الإشارات مطفأة الآن','✈ Airplane mode is on — the radios are off now')+(typeof sig.battery==='number'&&sig.battery>=0?(L(' • البطارية ',' • battery ')+sig.battery+'%'):''))
     :(sig.carrier?(L('المشغّل: ','Carrier: ')+sig.carrier+' • '):'')+(sig.service?L('الخدمة متاحة الآن ✓','Service available now ✓'):L('لا خدمة الآن — الحارس يراقب','No service now — the Guardian is watching'))+(sig.camp?(L(' • مخيّم الآن على ',' • camped now on ')+sig.camp):'')+(typeof sig.battery==='number'&&sig.battery>=0?(L(' • البطارية ',' • battery ')+sig.battery+'%'):'')+freshTxt(sig.freshSec);
   const _lo=$('sigLocOff');if(_lo)_lo.classList.toggle('hidden',sig.locOn!==false);
+  try{renderLocStatus()}catch(e){} // 1.278: loc-settings button follows real locOn
   renderSos();renderFlickers();renderPlaces();renderArrow();renderHome();updateMotion();renderReturnLists();
   if(uiLang==='en')applyStaticLang();
 }
@@ -1948,6 +1951,16 @@ function hideAllPlacePins(){
   GN&&GN.savePlaces(JSON.stringify(state.places||[]));
   try{renderMapPlaces()}catch(_){}
   return true;
+}
+/* 1.278 (Hilal's order): closing the app while heading to a pin and
+   reopening left that pin standing on the map. On the first state
+   load of a fresh open, hide every saved pin once (places stay
+   saved; heading back to any of them shows it via focusPlaceAt).
+   Later refreshes must not re-hide a pin he has since headed to. */
+function hidePinsOnStartup(){
+  if(startupPinsHidden||!Array.isArray(state.places))return false;
+  startupPinsHidden=true;
+  return hideAllPlacePins();
 }
 /* 1.251 (Hilal's order): hiding the pin hides the yellow target ring
    with it — the ring never stays alone on the map. The ring is drawn
@@ -3555,15 +3568,24 @@ function fmtAge(ms){
 }
 function renderLocStatus(){
   const el=$('locStatus');if(!el)return;
+  /* 1.278 (Hilal's report): the location-settings button appeared
+     beside «إغلاق» while location was already working. Cause: it was
+     shown whenever the fix was stale (>3 min, e.g. sitting still) or
+     not yet arrived, regardless of the phone's Location switch. Now
+     it shows only when the native side reports Location actually off
+     (sig.locOn===false); a stale fix with Location on just waits. */
+  const locOff=(typeof sig!=='undefined'&&sig&&sig.locOn===false);
+  $('btnLocSettings').classList.toggle('hidden',!locOff);
   if(myLoc&&fixAgeMs()<180000){
     el.textContent=L('📍 موقعك الآن (قراءة حية)','📍 Your location now (live reading)')+(myLoc.acc?L(' — دقة ±',' — accuracy ±')+Math.round(myLoc.acc)+L('م','m'):'');
-    $('btnLocSettings').classList.add('hidden');
   }else if(myLoc){
-    el.textContent=L('📍 آخر موقع يتذكّره الهاتف — ','📍 Last location the phone remembers — ')+fmtAge(fixAgeMs())+(myLoc.acc?L('، دقة ±',', accuracy ±')+Math.round(myLoc.acc)+L('م','m'):'')+L(' — قد لا يكون مكانك الحالي؛ فعّل GPS لتحديثه.',' — it may not be where you are now; turn on GPS to update it.');
-    $('btnLocSettings').classList.remove('hidden');
+    el.textContent=L('📍 آخر موقع يتذكّره الهاتف — ','📍 Last location the phone remembers — ')+fmtAge(fixAgeMs())+(myLoc.acc?L('، دقة ±',', accuracy ±')+Math.round(myLoc.acc)+L('م','m'):'')+(locOff
+      ?L(' — قد لا يكون مكانك الحالي؛ فعّل GPS لتحديثه.',' — it may not be where you are now; turn on GPS to update it.')
+      :L(' — الموقع يعمل، بانتظار قراءة أحدث.',' — Location is on, waiting for a fresher reading.'));
   }else{
-    el.textContent=L('📍 موقعك غير معروف بعد — التطبيق لا يستطيع تشغيل GPS بنفسه؛ فعّله من إعدادات الهاتف وامنح التطبيق إذن الموقع.','📍 Your location is not known yet — the app cannot switch GPS on by itself; turn it on in the phone settings and grant the app location permission.');
-    $('btnLocSettings').classList.remove('hidden');
+    el.textContent=locOff
+      ?L('📍 موقعك غير معروف بعد — التطبيق لا يستطيع تشغيل GPS بنفسه؛ فعّله من إعدادات الهاتف وامنح التطبيق إذن الموقع.','📍 Your location is not known yet — the app cannot switch GPS on by itself; turn it on in the phone settings and grant the app location permission.')
+      :L('📍 الموقع يعمل، بانتظار أول قراءة…','📍 Location is on, waiting for the first reading…');
   }
 }
 $('btnLocSettings').onclick=()=>{if(GN&&GN.openLocationSettings)GN.openLocationSettings()};
