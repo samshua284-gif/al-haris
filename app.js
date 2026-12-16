@@ -92,7 +92,7 @@ function applyStaticLang(){
    1.143, so the exact-match walker missed it at every version bump and
    the footer never translated. The walker skips #appFooter (above) and
    footerPaint owns its text in both languages. */
-const APP_VERSION='1.259';
+const APP_VERSION='1.260';
 function footerPaint(){const f=$('appFooter');if(f)f.textContent=L('الحارس ','The Guardian ')+APP_VERSION+L(' — مشروع مجاني لكل إنسان، في كل بلد.',' — a free project for every human, in every country.')}
 function localizeStyle(st){
   if(uiLang!=='en'||!st)return st;
@@ -1982,7 +1982,7 @@ function updatePtr(){
      target no longer resets the angle to snap onto it; the arrow
      glides from wherever it points to the new pin. Only the very
      first angle ever is seeded. */
-  if(key!==ptrKey){ptrKey=key;ptrFrozen=false;ptrFrozenKey='';ptrChordHoldSince=0}
+  if(key!==ptrKey){ptrKey=key;ptrFrozen=false;ptrFrozenKey='';ptrChordHoldSince=0;ptr._nearAlignSince=0}
   // 1.223 (Hilal's field report, 2026-12-04): inside the arrival zone
   // the bearing is pure GPS wander — the range is a few metres and the
   // fixes wander by metres, so the raw angle flipped side to side and
@@ -1994,6 +1994,45 @@ function updatePtr(){
   const ddPtr=hav(ploc.lat,ploc.lng,navTarget.lat,navTarget.lng);
   const accPtr=(isFinite(+myLoc.acc)&&+myLoc.acc>0)?+myLoc.acc:0;
   const inR=ddPtr<=Math.max(20,accPtr);
+  /* 1.260 (Hilal's field report, screenshot: remaining 19 m): deviating
+     near the pin, about twenty metres out, the arrow neither turned
+     yellow nor re-aimed at the pin — it stayed green in the phone's
+     direction. Cause: the 1.223 arrival freeze below held angle AND
+     colour for the whole of R=max(20 m,acc), so at 19 m he was still
+     navigating but the pointer was already frozen. The freeze's job
+     is only to stop GPS-wander circling while he is aligned/arrived;
+     a REAL deviation near the pin must answer like it does far away.
+     So inside R but beyond the <=12 m fade zone (where direction is
+     meaningless and the freeze stays absolute), the pointer goes
+     live again when his effective heading (fresh course walking, the
+     phone's front still — ptrHeading, with the 1.258 lagging-chord
+     guard) deviates past a threshold widened a little by the bearing
+     uncertainty atan(acc/range), so wander alone does not unfreeze
+     it; and while yellow-but-aligned it also stays live until green
+     is re-earned, so returning from the deviation restores green and
+     the pin aim before freezing again. Aligned inside R: frozen
+     exactly as before, green and stable together. */
+  let nearLive=false;
+  if(inR&&ddPtr>12&&!navTargetHidden()){
+    const ehN=ptrHeading();
+    if(ehN!=null){const dN=angDiff(ehN,tb);
+      const threshN=25+Math.min(12,Math.atan2(Math.max(accPtr,4),ddPtr)*180/Math.PI/4+Math.max(0,20-ddPtr)*0.5);
+      const phN=phoneHeading();
+      const chordLag=(gpsCourse!=null&&Date.now()-gpsCourseTs<2500&&phN!=null&&angDiff(phN,tb)<25);
+      if((dN>=threshN&&!chordLag)||(!ptrGreen&&dN<=21)){nearLive=true;ptr._nearAlignSince=0}
+      else if(dN<=21&&ptrFrozenKey!==key&&ptrSmooth!=null&&
+              angDiff((tb-mapObj.getBearing()+360)%360,(ptrSmooth+360)%360)>2){
+        /* Returning from a near deviation: stay live while the glide
+           re-aims at the pin, then latch the freeze again after
+           800 ms aligned — bearing jitter alone may never let the
+           error reach <=2, and without the latch the arrow would
+           chase wander aligned, breaking the freeze it came from. */
+        if(!ptr._nearAlignSince)ptr._nearAlignSince=Date.now();
+        if(Date.now()-ptr._nearAlignSince<800)nearLive=true;
+        else ptrFrozenKey=key;
+      }else ptr._nearAlignSince=0;
+    }
+  }
   // 1.238 (Hilal's report, 2026-12-16: two days earlier the arrow came
   // out with the dot near him): when the FIRST fix for a target already
   // lies inside R — or a new target is armed inside R — the freeze
@@ -2001,9 +2040,10 @@ function updatePtr(){
   // pointer showed unrotated (pointing up) or with the previous
   // target's stale angle. That first inside-R update now falls through
   // and seeds the angle once; every later inside-R update holds it.
-  if(inR&&ptrSmooth!=null&&(ptrFrozenKey===key||angDiff((tb-mapObj.getBearing()+360)%360,(ptrSmooth+360)%360)<=2)){
+  if(inR&&!nearLive&&ptrSmooth!=null&&(ptrFrozenKey===key||angDiff((tb-mapObj.getBearing()+360)%360,(ptrSmooth+360)%360)<=2)){
     ptrFrozen=true;ptrFrozenKey=key;ptr.style.opacity=ddPtr<=12?'.25':'1';return}
-  ptrFrozen=inR;
+  if(nearLive)ptrFrozenKey=''; // 1.260: re-freeze only once re-aimed (error<=2 above)
+  ptrFrozen=inR&&!nearLive;
   const raw=tb-mapObj.getBearing();
   // 1.248: TIME-based glide (was per-call: while walking, azimuth is
   // steady so calls came only on the 1 s fix and the arrow crept
