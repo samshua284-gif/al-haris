@@ -92,7 +92,7 @@ function applyStaticLang(){
    1.143, so the exact-match walker missed it at every version bump and
    the footer never translated. The walker skips #appFooter (above) and
    footerPaint owns its text in both languages. */
-const APP_VERSION='1.249';
+const APP_VERSION='1.250';
 function footerPaint(){const f=$('appFooter');if(f)f.textContent=L('الحارس ','The Guardian ')+APP_VERSION+L(' — مشروع مجاني لكل إنسان، في كل بلد.',' — a free project for every human, in every country.')}
 function localizeStyle(st){
   if(uiLang!=='en'||!st)return st;
@@ -181,6 +181,7 @@ function setLang(l){
   try{renderPacks()}catch(e){}
   try{paintPackToggle()}catch(e){}
   try{paintPlacesToggle()}catch(e){}
+  try{paintReturnToggle()}catch(e){} // 1.250
   try{salawatPaint()}catch(e){}
   try{discoveryPaint()}catch(e){}
   try{footerPaint()}catch(e){}
@@ -377,9 +378,19 @@ $('arrowTarget').addEventListener('change',()=>{startedOver=false;renderArrow();
    renamed places appear under their NEW names — and a tap makes one
    the target. The old <select> stays hidden as the value store. */
 let returnListOpen=false,_retSig='',startedOver=false;
+/* 1.250 (Hilal): same foggy-yellow hide/show box in «العودة إلى مكان
+   مثبّت» as in packs/saved places — hiding keeps the LAST TWO places
+   visible (the signal chip is not a place and stays), «إظهار» restores
+   all. Display only; places themselves untouched. */
+let returnHidden=false;
+function paintReturnToggle(){
+  const b=$('btnToggleReturn');if(!b)return;
+  b.textContent=returnHidden?L('إظهار','Show'):L('إخفاء','Hide');
+}
+function toggleReturnHidden(){returnHidden=!returnHidden;paintReturnToggle();renderReturnLists();return returnHidden}
 function renderReturnLists(){
   const pl=state.places||[],sel=$('arrowTarget');
-  const sig=(returnListOpen?'1':'0')+'#'+(sel?sel.value:'')+'#'+pl.map(p=>p.name+'@'+(myLoc?fmtDist(hav(myLoc.lat,myLoc.lng,p.lat,p.lng)):'')).join('|')+'#'+((state.whispers||[]).length?1:0)+'#'+uiLang;
+  const sig=(returnListOpen?'1':'0')+(returnHidden?'H':'')+'#'+(sel?sel.value:'')+'#'+pl.map(p=>p.name+'@'+(myLoc?fmtDist(hav(myLoc.lat,myLoc.lng,p.lat,p.lng)):'')).join('|')+'#'+((state.whispers||[]).length?1:0)+'#'+uiLang;
   if(sig===_retSig)return;_retSig=sig;
   [$('returnList'),$('homeReturnList')].forEach(box=>{
     if(!box)return;
@@ -387,8 +398,8 @@ function renderReturnLists(){
     box.innerHTML='';
     if(!returnListOpen)return;
     if(!pl.length&&!(state.whispers||[]).length){box.innerHTML='<p class="dim">'+L('لا أماكن مثبّتة بعد — ثبّت مكانك أولًا من تبويب «الأماكن».','No pinned places yet — pin your place first from the Places tab.')+'</p>';return}
-    const mk=(label,dist,val)=>{
-      const d=document.createElement('div');d.className='placeRow retChip'+(sel&&sel.value===val?' sel':'');
+    const mk=(label,dist,val,hideRow)=>{
+      const d=document.createElement('div');d.className='placeRow retChip'+(sel&&sel.value===val?' sel':'')+(hideRow?' hidden':'');
       d.innerHTML='<span>'+label+' <span class="dim">'+dist+'</span></span>';
       d.onclick=()=>{if(sel)sel.value=val;startedOver=false;renderArrow();renderHomeArrow();
         if(val==='w'){const t=arrowTargetObj();if(t)openMapAt(t.lat,t.lng,'w');else openMap()}
@@ -396,7 +407,7 @@ function renderReturnLists(){
         renderReturnLists()};
       box.appendChild(d);
     };
-    pl.forEach((p,i)=>mk('📍 <b>'+p.name+'</b>',myLoc?fmtDist(hav(myLoc.lat,myLoc.lng,p.lat,p.lng)):'','p'+i));
+    pl.forEach((p,i)=>mk('📍 <b>'+p.name+'</b>',myLoc?fmtDist(hav(myLoc.lat,myLoc.lng,p.lat,p.lng)):'','p'+i,returnHidden&&i<pl.length-2)); // 1.250: last two places never hidden
     if((state.whispers||[]).length)mk(L('📶 <b>أقرب إشارة معروفة</b>','📶 <b>Nearest known signal</b>'),'','w');
   });
 }
@@ -404,7 +415,8 @@ function renderReturnLists(){
    him to the map without the zero counter, so it earned nothing. The
    startedOver flag remains declared (always false now) for the arrow
    renderers that read it. */
-[['btnReturnPickH',()=>{returnListOpen=!returnListOpen;renderReturnLists()}]
+[['btnReturnPickH',()=>{returnListOpen=!returnListOpen;renderReturnLists()}],
+ ['btnToggleReturn',()=>{toggleReturnHidden()}]
 ].forEach(([id,fn])=>{const b=$(id);if(b)b.onclick=fn});
 const jpEl=$('journeyPlace');if(jpEl)jpEl.onclick=()=>{const pl=state.places||[];if(!pl.length)return;const p=pl[pl.length-1];journeyPin={lat:p.lat,lng:p.lng};unhidePlace(p);openMapAt(p.lat,p.lng)};
 $('homeArrowGlyph').onclick=()=>{if(startedOver){returnListOpen=true;renderReturnLists();return}const t=arrowTargetObj();if(t){openMapAt(t.lat,t.lng,t.kind);return}const p=nearestPlace();if(p)openMapAt(p.lat,p.lng);else openMap()};
@@ -1527,6 +1539,13 @@ function healMapSoon(){
 }
 let navLine=null;
 function openMapAt(lat,lng,kind){
+  /* 1.250 (Hilal's field report): after hiding the pin from the map,
+     returning to it showed only the yellow target ring, no pin. Some
+     return paths (home arrow tap, nearest place) never un-hid it.
+     Central fix: opening navigation to a place un-hides any saved
+     place at those coordinates, so pin + ring show together. Signal
+     targets (kind 'w') never touch places. */
+  if(kind!=='w')unhidePlaceAt(lat,lng);
   navTarget={lat:lat,lng:lng};navKind=kind||'place';
   if(!journeyPin||journeyPin.lat!==lat||journeyPin.lng!==lng)journeyPin=null;
   /* 1.160: open a LINE SESSION for the along-track counter — the origin is
@@ -1682,6 +1701,14 @@ function unhidePlace(p){
   p.hidden=false;
   GN&&GN.savePlaces(JSON.stringify(state.places||[]));
   try{renderMapPlaces()}catch(_){}
+}
+function unhidePlaceAt(lat,lng){
+  let changed=false;
+  (state.places||[]).forEach(p=>{if(p.hidden&&p.lat===lat&&p.lng===lng){p.hidden=false;changed=true}});
+  if(!changed)return false;
+  GN&&GN.savePlaces(JSON.stringify(state.places||[]));
+  try{renderMapPlaces()}catch(_){}
+  return true;
 }
 function renderMapPlaces(){
   if(!mapObj||placeEditOpen)return;
