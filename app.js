@@ -92,7 +92,7 @@ function applyStaticLang(){
    1.143, so the exact-match walker missed it at every version bump and
    the footer never translated. The walker skips #appFooter (above) and
    footerPaint owns its text in both languages. */
-const APP_VERSION='1.247';
+const APP_VERSION='1.248';
 function footerPaint(){const f=$('appFooter');if(f)f.textContent=L('الحارس ','The Guardian ')+APP_VERSION+L(' — مشروع مجاني لكل إنسان، في كل بلد.',' — a free project for every human, in every country.')}
 function localizeStyle(st){
   if(uiLang!=='en'||!st)return st;
@@ -599,7 +599,7 @@ function releaseArrivedTarget(){
   const r=arrivTick('rel:'+t.lat.toFixed(5)+','+t.lng.toFixed(5),d,30,55);
   if(r.fired){sel.value='';startedOver=false}
 }
-window.__onLoc=l=>{if(l&&l.lat){if(!fixSane(l))return;if(courseFix&&hav(courseFix.lat,courseFix.lng,l.lat,l.lng)>=6){gpsCourse=brg(courseFix.lat,courseFix.lng,l.lat,l.lng);gpsCourseTs=Date.now();courseFix=l}else if(!courseFix)courseFix=l}myLoc=l;releaseArrivedTarget();renderArrow();renderPlaces();renderJourney();renderMapUser();renderLocStatus();updateNav();checkPinBells();renderCompass();applyHeadingUp();if(curPage==='map')refreshPackEst()}
+window.__onLoc=l=>{if(l&&l.lat){if(!fixSane(l))return;if(courseFix&&hav(courseFix.lat,courseFix.lng,l.lat,l.lng)>=6){gpsCourse=brg(courseFix.lat,courseFix.lng,l.lat,l.lng);gpsCourseTs=Date.now();courseFix=l}else if(!courseFix)courseFix=l}myLoc=l;noteDispLoc(l);releaseArrivedTarget();renderArrow();renderPlaces();renderJourney();renderMapUser();renderLocStatus();updateNav();checkPinBells();renderCompass();applyHeadingUp();if(curPage==='map')refreshPackEst()}
 
 /* ---------- actions ---------- */
 $('btnAddPlace').onclick=()=>{
@@ -1743,15 +1743,59 @@ function renderMapPlaces(){
     mapMarkers.push(mk);
   });
 }
+/* 1.248 (Hilal's field report, 2026-12-16: the arrow and the circle
+   still jump, and the direction to the pin draws late). Causes found:
+   (a) the dot and halo were planted on the RAW fix every second, so
+   GPS wander teleported them; (b) the pointer glide was per-CALL, so
+   while walking (azimuth steady, calls only on the 1 s fix) it crept
+   15-40% per second and lagged seconds behind; (c) a CSS transform
+   transition on .mePtr/.meDot double-smoothed on top of the JS glide.
+   Fix: dispLoc glides toward each raw fix frame by frame (slow tau
+   while the jump is inside the fix's own accuracy = wander, fast tau
+   for a real move), the pointer glide is TIME-based with a rAF
+   continuation so it finishes even between fixes, and the CSS
+   transitions are gone. myLoc stays raw for saving/arrival/distance. */
+let dispLoc=null,dispGoal=null,dispAnim=false,dispLastTs=0;
+function dispTau(from,goal){
+  const d=hav(from.lat,from.lng,goal.lat,goal.lng);
+  const acc=(isFinite(+goal.acc)&&+goal.acc>0)?+goal.acc:10;
+  if(d>80)return 0.25;              /* a real relocation: catch up fast */
+  return d<=acc?2.0:0.7;            /* wander drifts, real move follows */
+}
+function dispStep(now){
+  if(!dispLoc||!dispGoal)return true;
+  const dt=dispLastTs?Math.min(0.1,(now-dispLastTs)/1000):0.016;
+  dispLastTs=now;
+  const d=hav(dispLoc.lat,dispLoc.lng,dispGoal.lat,dispGoal.lng);
+  if(d<0.3){dispLoc={lat:dispGoal.lat,lng:dispGoal.lng,acc:dispGoal.acc};return true}
+  const a=1-Math.exp(-dt/dispTau(dispLoc,dispGoal));
+  dispLoc={lat:dispLoc.lat+(dispGoal.lat-dispLoc.lat)*a,
+           lng:dispLoc.lng+(dispGoal.lng-dispLoc.lng)*a,acc:dispGoal.acc};
+  return false;
+}
+function noteDispLoc(l){
+  dispGoal=l;
+  if(!dispLoc){dispLoc={lat:l.lat,lng:l.lng,acc:l.acc};return}
+  if(dispAnim||typeof requestAnimationFrame!=='function')return;
+  dispAnim=true;dispLastTs=0;
+  const tick=now=>{
+    const done=dispStep(now);
+    if(mapObj&&mapUserMarker)renderMapUser();
+    if(done){dispAnim=false;return}
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+}
 function renderMapUser(){
   if(!mapObj||!myLoc)return;
+  if(!dispLoc)dispLoc={lat:myLoc.lat,lng:myLoc.lng,acc:myLoc.acc};
   if(!mapUserMarker){
     const el=document.createElement('div');el.className='meDot';
     const ptr=document.createElement('div');ptr.className='mePtr';ptr.id='mePtr';ptr.style.display='none';
     ptr.innerHTML='<div class="mePtrLine"></div><div class="mePtrHead"></div>';
     el.appendChild(ptr);
-    mapUserMarker=new maplibregl.Marker({element:el}).setLngLat([myLoc.lng,myLoc.lat]).addTo(mapObj);
-  }else mapUserMarker.setLngLat([myLoc.lng,myLoc.lat]);
+    mapUserMarker=new maplibregl.Marker({element:el}).setLngLat([dispLoc.lng,dispLoc.lat]).addTo(mapObj);
+  }else mapUserMarker.setLngLat([dispLoc.lng,dispLoc.lat]);
   renderHalo();
   updatePtr();
 }
@@ -1778,7 +1822,8 @@ function updatePtr(){
   const ptr=document.getElementById('mePtr');if(!ptr)return;
   if(!navTarget||!myLoc||!mapObj){ptr.style.display='none';ptrSmooth=null;ptrKey='';ptrFrozen=false;return}
   ptr.style.display='block';
-  const tb=brg(myLoc.lat,myLoc.lng,navTarget.lat,navTarget.lng);
+  const ploc=(typeof dispLoc!=='undefined'&&dispLoc)?dispLoc:myLoc;
+  const tb=brg(ploc.lat,ploc.lng,navTarget.lat,navTarget.lng);
   // 1.170: glide the pointer's rotation — at 1 s fixes near a pin, raw
   // bearing noise (metres of GPS wander against a few metres of range)
   // twitched the line every second (Hilal: "the line is more disturbed
@@ -1795,7 +1840,7 @@ function updatePtr(){
   // fix's own accuracy) the pointer now HOLDS the last angle and colour
   // computed outside R, and the untouched 1.220 glide below resumes the
   // moment he is outside R again. The <=12 m fade still applies.
-  const ddPtr=hav(myLoc.lat,myLoc.lng,navTarget.lat,navTarget.lng);
+  const ddPtr=hav(ploc.lat,ploc.lng,navTarget.lat,navTarget.lng);
   const accPtr=(isFinite(+myLoc.acc)&&+myLoc.acc>0)?+myLoc.acc:0;
   const inR=ddPtr<=Math.max(20,accPtr);
   // 1.238 (Hilal's report, 2026-12-16: two days earlier the arrow came
@@ -1808,29 +1853,32 @@ function updatePtr(){
   if(inR&&ptrSmooth!=null){ptrFrozen=true;ptr.style.opacity=ddPtr<=12?'.25':'1';return}
   ptrFrozen=inR;
   const raw=tb-mapObj.getBearing();
+  // 1.248: TIME-based glide (was per-call: while walking, azimuth is
+  // steady so calls came only on the 1 s fix and the arrow crept
+  // 15-40%/s — seconds late to the pin). Tau by range (near = noisier
+  // bearing = slower), standing shiver slower still, a deliberate
+  // turn fast. A rAF continuation below finishes the glide between
+  // fixes instead of waiting for the next call.
+  const nowMs=(typeof performance!=='undefined'&&performance.now)?performance.now():Date.now();
+  const dtP=ptr._ts?Math.min(1,(nowMs-ptr._ts)/1000):0.016;
+  ptr._ts=nowMs;
+  let ptrErr=0;
   if(ptrSmooth==null)ptrSmooth=raw;
   else{
-    const ddS=hav(myLoc.lat,myLoc.lng,navTarget.lat,navTarget.lng);
-    let f=ddS<25?0.15:(ddS<60?0.25:0.4);
-    // 1.171: while he stands still, the raw angle is fed by a cold-shaken
-    // phone front and a heading-up map that keeps re-easing — the 1.170
-    // glide turned that jitter into a slow visible CIRCLING of the line
-    // around his dot (Hilal's report). Standing still now glides at 3%
-    // per update: shiver noise averages to near-stillness, while a
-    // deliberate turn still arrives within a couple of seconds because
-    // azimuth events fire many times a second.
+    ptrErr=((raw-ptrSmooth+540)%360)-180;
+    let tau=ddPtr<25?1.0:(ddPtr<60?0.7:0.4);
     const still=!(gpsCourse!=null&&Date.now()-gpsCourseTs<8000);
-    if(still){
-      // Two tiers: a LARGE error is a deliberate turn (glide 12%/update —
-      // its bulk lands within a second of azimuth events); a small one
-      // is shiver territory (5%/update — noise averages to ~2 deg).
-      const err=Math.abs(((raw-ptrSmooth+540)%360)-180);
-      f=Math.min(f,err>25?0.12:0.05);
-    }
-    ptrSmooth=(ptrSmooth+(((raw-ptrSmooth+540)%360)-180)*f+360)%360;
+    if(still)tau=Math.abs(ptrErr)>25?0.35:(Math.abs(ptrErr)>5?0.55:Math.max(tau,1.4));
+    const f=1-Math.exp(-dtP/tau);
+    ptrSmooth=(ptrSmooth+ptrErr*f+360)%360;
+    ptrErr=((raw-ptrSmooth+540)%360)-180;
   }
   ptr.style.transform='translate(-50%,-50%) rotate('+ptrSmooth+'deg)';
-  ptr.style.opacity=hav(myLoc.lat,myLoc.lng,navTarget.lat,navTarget.lng)<=12?'.25':'1';
+  ptr.style.opacity=ddPtr<=12?'.25':'1';
+  if(Math.abs(ptrErr)>1&&!ptr._anim&&typeof requestAnimationFrame==='function'){
+    ptr._anim=true;
+    requestAnimationFrame(()=>{ptr._anim=false;updatePtr()});
+  }
   // 1.165 (Hilal): the pointer's line carries his alignment signal — when
   // HIS heading (GPS course while walking, the phone's front while still)
   // runs straight at the target (within 18 deg) the line turns GLOWING
@@ -1870,10 +1918,11 @@ function renderHalo(){
   if(!src)return;
   const acc=(myLoc&&isFinite(myLoc.acc)&&myLoc.acc>0)?myLoc.acc:0;
   if(!acc||acc>1000){src.setData({type:'Feature',geometry:{type:'Polygon',coordinates:[[]]}});return}
-  const r=Math.max(8,acc),pts=[],clat=Math.cos(myLoc.lat*Math.PI/180);
+  const c=(typeof dispLoc!=='undefined'&&dispLoc)?dispLoc:myLoc;
+  const r=Math.max(8,acc),pts=[],clat=Math.cos(c.lat*Math.PI/180);
   for(let k=0;k<=48;k++){
     const t=k/48*2*Math.PI;
-    pts.push([myLoc.lng+(r*Math.sin(t))/(111320*clat),myLoc.lat+(r*Math.cos(t))/111320]);
+    pts.push([c.lng+(r*Math.sin(t))/(111320*clat),c.lat+(r*Math.cos(t))/111320]);
   }
   src.setData({type:'Feature',geometry:{type:'Polygon',coordinates:[pts]}});
 }
