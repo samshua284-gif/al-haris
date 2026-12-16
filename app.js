@@ -92,7 +92,7 @@ function applyStaticLang(){
    1.143, so the exact-match walker missed it at every version bump and
    the footer never translated. The walker skips #appFooter (above) and
    footerPaint owns its text in both languages. */
-const APP_VERSION='1.242';
+const APP_VERSION='1.243';
 function footerPaint(){const f=$('appFooter');if(f)f.textContent=L('الحارس ','The Guardian ')+APP_VERSION+L(' — مشروع مجاني لكل إنسان، في كل بلد.',' — a free project for every human, in every country.')}
 function localizeStyle(st){
   if(uiLang!=='en'||!st)return st;
@@ -2668,13 +2668,16 @@ $('btnTogglePacks').onclick=()=>{togglePacksHidden()};
 /* 1.241 addition (Hilal, same sitting): same foggy-yellow hide/show
    box for the saved-places list — display only, data untouched.
    1.242 (Hilal): hiding keeps the last two saved places visible and
-   hides only those before them; showing restores all. */
+   hides only those before them; showing restores all.
+   1.243 (Hilal): small transparent-white note beside the hide box:
+   «يبقى آخر مكانين بدون إخفاء», painted via L() with the label. */
 function paintPlacesToggle(){
   const b=$('btnTogglePlaces'),list=$('homePlaces');if(!b||!list)return;
   list.classList.remove('hidden');
   const rows=list.children;
   for(let i=0;i<rows.length;i++)rows[i].classList.toggle('hidden',placesHidden&&i<rows.length-2);
   b.textContent=placesHidden?L('إظهار','Show'):L('إخفاء','Hide');
+  const note=$('placesHideNote');if(note)note.textContent=L('يبقى آخر مكانين بدون إخفاء','The last two places are never hidden');
 }
 function togglePlacesHidden(){placesHidden=!placesHidden;paintPlacesToggle();return placesHidden}
 $('btnTogglePlaces').onclick=()=>{togglePlacesHidden()};
