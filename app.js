@@ -92,7 +92,7 @@ function applyStaticLang(){
    1.143, so the exact-match walker missed it at every version bump and
    the footer never translated. The walker skips #appFooter (above) and
    footerPaint owns its text in both languages. */
-const APP_VERSION='1.246';
+const APP_VERSION='1.247';
 function footerPaint(){const f=$('appFooter');if(f)f.textContent=L('الحارس ','The Guardian ')+APP_VERSION+L(' — مشروع مجاني لكل إنسان، في كل بلد.',' — a free project for every human, in every country.')}
 function localizeStyle(st){
   if(uiLang!=='en'||!st)return st;
@@ -1212,8 +1212,6 @@ const CAMEL_VARIANTS = 4;
 // Three poses in each sprite sheet
 const CAMEL_FRAMES_PER_SHEET = 3;
 
-// Six poses across both sheets
-const CAMEL_TOTAL_FRAMES = 6;
 
 
 /* ---------- six-pose sequence ---------- */
@@ -2699,10 +2697,6 @@ function doPackCoords(){
      fails or there is no internet the coordinates stand alone, with no
      invented name. */
   if(GN&&GN.reversePlace)GN.reversePlace(r.lat,r.lng,uiLang==='en'?'en':'ar');
-}
-function coordNameLabel(placeName,lat,lng){
-  const coords=fmtCoordsDisp(lat,lng);
-  return placeName?placeName+' ('+coords+')':L('إحداثيات ','Coordinates ')+coords;
 }
 window.__onCoordName=function(res){
   if(!res)return;

@@ -39,7 +39,6 @@ h2{font-size:18px;color:#e8b84b;margin-bottom:10px}
 .heroBar{position:absolute;bottom:0;right:0;left:0;padding:26px 15px 4px;display:flex;justify-content:space-between;align-items:center;background:linear-gradient(0deg,rgba(4,6,13,.66),transparent);color:#dbe6f5;font-size:13.5px}
 #mapView{height:56vh;min-height:320px;border-radius:14px;background:#0d1420;direction:ltr;z-index:0}
 .maplibregl-map{font-family:inherit}
-.maplibregl-ctrl-attrib{font-size:9px}
 .compass{position:absolute;top:12px;left:12px;width:68px;height:68px;border-radius:50%;background:rgba(10,15,26,.85);border:1px solid rgba(217,164,65,.55);z-index:6;pointer-events:none;overflow:visible}
 #compassRing{position:absolute;inset:0;border-radius:50%}
 #compassRing span{position:absolute;font-size:12px;font-weight:700;color:#cfe3ff;line-height:1}
@@ -54,7 +53,6 @@ h2{font-size:18px;color:#e8b84b;margin-bottom:10px}
 .navDist{position:absolute;top:10px;left:calc(50% + 30px);transform:translateX(-50%);z-index:6;pointer-events:none;background:rgba(10,15,26,.85);color:#ffd977;border:1px solid rgba(217,164,65,.55);border-radius:18px;padding:6px 16px;font-size:17px;font-weight:700;white-space:normal;text-align:center;line-height:1.3;max-width:calc(100% - 168px)}
 .mapWarn{position:absolute;left:8px;right:8px;bottom:8px;background:#3a2a10;color:#ffd977;border:1px solid #8a6a1d;border-radius:10px;padding:8px 10px;font-size:13px;z-index:5;text-align:center}
 .pin{font-size:22px;line-height:1;text-align:center;filter:drop-shadow(0 1px 2px rgba(0,0,0,.65))}
-.pinIcon,.meIcon{background:none;border:none}
 .meDot{width:16px;height:16px;border-radius:50%;background:#3fa9ff;border:3px solid #fff;box-shadow:0 0 10px rgba(63,169,255,.85);transition:transform .3s linear}
 /* 1.233 (Hilal's order): preview dot a little smaller (14px) and partly
    transparent so the map shows through it, dark rim keeps it visible */
@@ -76,7 +74,7 @@ body.mapfs #tabbar{display:none}
 .mapcard.fs .cardHead,.mapcard.fs .dim,.mapcard.fs #locStatus,.mapcard.fs #mapStats{display:none}
 @keyframes flashB{0%,100%{box-shadow:none}30%{box-shadow:0 0 0 2px #ffd977,0 0 22px rgba(255,217,119,.45)}}
 .card.flash{animation:flashB 1.4s ease}
-#arrowBox,#homeArrowGlyph,#homeArrowText{cursor:pointer}
+#homeArrowGlyph,#homeArrowText{cursor:pointer}
 .pin{cursor:pointer}
 .huntBox{text-align:center}
 #huntDbm{font-size:62px;font-weight:800;color:#ffd873;margin:12px 0 2px}
@@ -136,7 +134,6 @@ textarea.inp{resize:vertical}
 .placeRow .inp{flex:1}
 .retChip.sel{border-color:#c9a227;background:rgba(201,162,39,.14)}
 .placeRow button,.flickRow button{background:#2a1620;color:#ff9d94;border:1px solid #6b2b3a;border-radius:9px;padding:5px 11px;cursor:pointer;font-family:inherit}
-#arrowBox{text-align:center;min-width:96px}
 .journeyPlace{cursor:pointer;border:1px solid rgba(217,164,65,.45);border-radius:14px;padding:12px 14px;background:rgba(255,255,255,.03)}
 .journeyPlace:active{background:rgba(217,164,65,.12)}
 #journeyName{font-size:17px;font-weight:700;color:var(--gold)}
