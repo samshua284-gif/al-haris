@@ -92,7 +92,7 @@ function applyStaticLang(){
    1.143, so the exact-match walker missed it at every version bump and
    the footer never translated. The walker skips #appFooter (above) and
    footerPaint owns its text in both languages. */
-const APP_VERSION='1.236';
+const APP_VERSION='1.237';
 function footerPaint(){const f=$('appFooter');if(f)f.textContent=L('الحارس ','The Guardian ')+APP_VERSION+L(' — مشروع مجاني لكل إنسان، في كل بلد.',' — a free project for every human, in every country.')}
 function localizeStyle(st){
   if(uiLang!=='en'||!st)return st;
@@ -2006,12 +2006,15 @@ function searchedDisplayName(){
 let packNameCache={}; // 'lat,lng|lang' -> fetched place name ('' = tried, keep stored)
 let packNamePending={};
 function packNameKey(lat,lng,lang){return lat.toFixed(5)+','+lng.toFixed(5)+'|'+lang}
-/* 1.234 (Hilal's order): «تسمية» beside update/delete renames ONLY the
+/* 1.234 (Hilal's order): «تسمية» beside update/delete labels ONLY the
    structural packs («موقعي الحالي» / «مركز الخريطة») — place-name and
-   coordinate packs keep their own names. The custom name is stored
-   locally (survives closing), keyed by the pack's stored identity, and
-   shown exactly as he wrote it in either app language. Stored pack
-   data itself is untouched, so update/delete identity never changes. */
+   coordinate packs keep their own names. The label is stored locally
+   (survives closing), keyed by the pack's stored identity, and shown
+   exactly as he wrote it in either app language. Stored pack data
+   itself is untouched, so update/delete identity never changes.
+   1.237 (his correction): the structural name stays fixed and the
+   label is only ADDED after it (موقعي الحالي — بيتي); emptying the
+   label removes only the addition. */
 function packStructuralBase(name){
   let n=(name||'').replace(/\s*\(\d+\s*(?:كم|km)\)\s*$/,'').replace(/\s*\(\u2066?(-?[\d.]+),\s*(-?[\d.]+)\u2069?\)\s*$/,'');
   return (n==='موقعي الحالي'||n==='My current location'||n==='مركز الخريطة'||n==='Map centre')?n:'';
@@ -2019,7 +2022,13 @@ function packStructuralBase(name){
 function packRenameable(pk){return !!packStructuralBase(pk&&pk.name)}
 function packCustomKey(pk){return (pk.name||'')+'|'+Number(pk.lat).toFixed(5)+','+Number(pk.lng).toFixed(5)+'|'+(pk.radiusKm||'')}
 function packCustomNames(){try{return JSON.parse(localStorage.getItem('packCustomNames')||'{}')}catch(e){return{}}}
-function packCustomName(pk){return packRenameable(pk)?(packCustomNames()[packCustomKey(pk)]||''):''}
+function packCustomName(pk){
+  if(!packRenameable(pk))return '';
+  const c=packCustomNames()[packCustomKey(pk)]||'';
+  // 1.237: a stored label equal to the structural name itself (saved
+  // from the old prefilled rename box) is no addition at all.
+  return (c==='موقعي الحالي'||c==='My current location'||c==='مركز الخريطة'||c==='Map centre')?'':c;
+}
 function setPackCustomName(pk,name){
   const all=packCustomNames();const k=packCustomKey(pk);
   if(name)all[k]=name;else delete all[k];
@@ -2030,8 +2039,7 @@ function packDisplayName(pk){
   let radius=pk&&pk.radiusKm;
   const rm=name.match(/\s*\((\d+)\s*(?:كم|km)\)\s*$/);
   if(rm){if(!radius)radius=+rm[1];name=name.slice(0,rm.index)}
-  const custom=packCustomName(pk); // 1.234: his own name, as written, both languages
-  if(custom)return custom+(radius?' ('+radius+L(' كم',' km')+')':'');
+  const custom=packCustomName(pk); // 1.237: his label is ADDED to the structural name, never replaces it
   let coordsSuffix='';
   const cm=name.match(/\s*\(\u2066?(-?[\d.]+),\s*(-?[\d.]+)\u2069?\)\s*$/);
   if(cm){coordsSuffix=' ('+((pk&&isFinite(pk.lat)&&isFinite(pk.lng))?fmtCoordsDisp(pk.lat,pk.lng):'\u2066'+cm[1]+', '+cm[2]+'\u2069')+')';name=name.slice(0,cm.index)}
@@ -2056,6 +2064,10 @@ function packDisplayName(pk){
       }
     }
   }
+  // 1.237 (Hilal's order): «موقعي الحالي»/«مركز الخريطة» stay fixed;
+  // his label follows them (موقعي الحالي — بيتي), emptying it removes
+  // only the addition.
+  if(custom)base=base+' — '+custom;
   return base+coordsSuffix+(radius?' ('+radius+L(' كم',' km')+')':'');
 }
 function centreMsgText(name){
@@ -2227,7 +2239,8 @@ function renderPacks(){
       const ren=document.createElement('button');ren.className='btn small packBtn';ren.textContent=L('تسمية','Rename');
       ren.onclick=()=>{
         const inp=document.createElement('input');inp.className='inp';inp.style.flex='1';
-        inp.value=packCustomName(pk)||packStructuralBase(pk.name);
+        inp.value=packCustomName(pk); // 1.237: the box holds only his added label; the structural name stays fixed
+        inp.placeholder=L('أضف تسمية…','Add a label…');
         const save=document.createElement('button');save.className='btn small packBtn';save.textContent=L('حفظ','Save');
         row.innerHTML='';row.appendChild(inp);row.appendChild(save);inp.focus();inp.select();
         save.onclick=()=>{setPackCustomName(pk,inp.value.trim());renderPacks()};
