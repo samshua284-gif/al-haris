@@ -97,6 +97,8 @@ body.mapfs #tabbar{display:none}
 .btn.small{padding:8px 13px;font-size:13.5px}
 .btn.small.packBtn{padding:6px 8px;font-size:12px;border-radius:9px}
 .btn.packHideBtn{background:rgba(255,213,79,.28);border-color:rgba(255,213,79,.55);color:#ffe082;backdrop-filter:blur(2px)}
+/* 1.255 (Hilal): the return-to-pinned-place hide box is transparent blue; packs/places stay yellow */
+.btn.packHideBtn.returnHideBtn{background:rgba(66,165,245,.28);border-color:rgba(66,165,245,.55);color:#90caf9}
 .placesHideNote{color:rgba(255,255,255,.55);font-size:11px;line-height:1.4}
 .btn.gold{background:linear-gradient(180deg,#8a6a1d,#6d5312);border-color:#e8b84b;color:#ffeeb8;font-weight:700}
 .btn.danger{background:#571d1d;border-color:#a03a3a;color:#ffd9d4;font-weight:700}

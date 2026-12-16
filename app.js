@@ -92,7 +92,7 @@ function applyStaticLang(){
    1.143, so the exact-match walker missed it at every version bump and
    the footer never translated. The walker skips #appFooter (above) and
    footerPaint owns its text in both languages. */
-const APP_VERSION='1.254';
+const APP_VERSION='1.255';
 function footerPaint(){const f=$('appFooter');if(f)f.textContent=L('الحارس ','The Guardian ')+APP_VERSION+L(' — مشروع مجاني لكل إنسان، في كل بلد.',' — a free project for every human, in every country.')}
 function localizeStyle(st){
   if(uiLang!=='en'||!st)return st;
@@ -426,33 +426,50 @@ const jpEl=$('journeyPlace');if(jpEl)jpEl.onclick=()=>{const pl=state.places||[]
 $('homeArrowGlyph').onclick=()=>{if(startedOver){returnListOpen=true;renderReturnLists();return}const t=arrowTargetObj();if(t){openMapAt(t.lat,t.lng,t.kind);return}const p=nearestPlace();if(p)openMapAt(p.lat,p.lng);else openMap()};
 $('homeArrowText').onclick=()=>{if(startedOver){returnListOpen=true;renderReturnLists();return}const t=arrowTargetObj();if(t){openMapAt(t.lat,t.lng,t.kind);return}const p=nearestPlace();if(p)openMapAt(p.lat,p.lng);else openMap()};
 let headingUp=false,lastBearingApplied=null,courseFix=null,gpsCourse=null,gpsCourseTs=0;
-function effHeading(){return (gpsCourse!=null&&Date.now()-gpsCourseTs<25000)?gpsCourse:phoneHeading()}
+/* 1.255 (Hilal's correction: the fault is not the arrow, it is the
+   MAP's slow response turning with it). The map judged by the GPS
+   course for up to 25 s, ignoring his front meanwhile — after he
+   turned or deviated the map kept the old direction until the course
+   refreshed (>=6 m walked) or expired. Now, as with the arrow colour
+   in 1.254: the course rules only while fresh (2.5 s), and a front
+   turned >=30 deg away from the course wins at once (a real turn). */
+function effHeading(){const ph=phoneHeading();
+  if(gpsCourse!=null&&Date.now()-gpsCourseTs<2500){
+    if(ph!=null&&Math.abs(((ph-gpsCourse+540)%360)-180)>=30)return ph;
+    return gpsCourse}
+  return ph}
 let azNative=null,azNativeTs=0;
 window.__onAz=a=>{if(isFinite(a)){azNative=+a;azNativeTs=Date.now();renderCompass();renderArrow();renderHomeArrow();applyHeadingUp();updatePtr()}};
 function phoneHeading(){return (azNative!=null&&Date.now()-azNativeTs<3000)?azNative:heading}
-let calmBeyondSince=0,calmBeyondDir=0;
+let calmBeyondSince=0,calmBeyondDir=0,bearingAnim=false,bearingAnimN=0,bearingStepTs=0;
+function bearingRetry(){if(bearingAnim||typeof requestAnimationFrame!=='function')return;
+  if(++bearingAnimN>180)return; /* ~3 s of frames, then wait for the next sensor call */
+  bearingAnim=true;requestAnimationFrame(()=>{bearingAnim=false;applyHeadingUp()})}
 function applyHeadingUp(){if(!headingUp||!mapObj)return;const eh=effHeading();if(eh==null)return;
-  // 1.176 (Hilal asked why the map moves so much, then ruled: "if the
-  // map calms, the pointer calms" — the pointer counter-rotates against
-  // the map's bearing, so a swimming map swims it too). The old 3-deg
-  // deadband was crossed by every handheld wobble, so the map eased
-  // constantly. Now the applied bearing is a HELD reference: headings
-  // within 8 deg of it are shiver — the map holds perfectly still. A
-  // real turn re-aims by gliding the reference 35% of the arc per call,
-  // settling within the 8-deg band of his true front (invisible against
-  // 45-deg compass sectors).
-  if(lastBearingApplied==null){lastBearingApplied=eh;try{mapObj.easeTo({bearing:eh,duration:250})}catch(e){}return}
+  // 1.176 calm rule kept: the applied bearing is a HELD reference and
+  // shiver inside the band never moves the map. 1.255 (Hilal: the map
+  // answers late when he turns/deviates, and the arrow jumps): band
+  // 8->5 deg, proof 600->200 ms, a deliberate turn (>=25 deg) needs no
+  // proof, and the bearing GLIDES in capped steps (<=4 deg a frame,
+  // rAF-continued even if the azimuth sensor goes quiet because he
+  // holds the new direction) set directly instead of easeTo chasing
+  // its own 200 ms animation — fast to follow, never a jump.
+  if(lastBearingApplied==null){lastBearingApplied=eh;try{mapObj.easeTo({bearing:eh,duration:150})}catch(e){}return}
   const err=((eh-lastBearingApplied+540)%360)-180;
-  if(Math.abs(err)<=8){calmBeyondSince=0;calmBeyondDir=0;return}
-  // A slow wander can sit beyond 8 deg too — so a re-aim must be PROVEN:
-  // the heading has to stay beyond the band, on the same side, for
-  // 600 ms before the map believes it is a real turn. Shiver flickers
-  // back inside the band and keeps resetting the proof.
+  if(Math.abs(err)<=5){calmBeyondSince=0;calmBeyondDir=0;bearingAnimN=0;return}
   const dir=err>0?1:-1,now=Date.now();
-  if(dir!==calmBeyondDir){calmBeyondDir=dir;calmBeyondSince=now;return}
-  if(now-calmBeyondSince<600)return;
-  lastBearingApplied=(lastBearingApplied+err*0.35+360)%360;
-  try{mapObj.easeTo({bearing:lastBearingApplied,duration:200})}catch(e){}}
+  if(Math.abs(err)<25){
+    if(dir!==calmBeyondDir){calmBeyondDir=dir;calmBeyondSince=now;bearingRetry();return}
+    if(now-calmBeyondSince<200){bearingRetry();return}
+  }
+  let step=err*(Math.abs(err)>=25?0.65:0.45);
+  const stepCap=Math.min(4,240*Math.max(bearingStepTs?(now-bearingStepTs)/1000:1,0.001));
+  bearingStepTs=now;
+  if(step>stepCap)step=stepCap;else if(step<-stepCap)step=-stepCap;
+  lastBearingApplied=(lastBearingApplied+step+360)%360;
+  try{if(mapObj.setBearing)mapObj.setBearing(lastBearingApplied);
+      else mapObj.easeTo({bearing:lastBearingApplied,duration:120})}catch(e){}
+  if(Math.abs(((eh-lastBearingApplied+540)%360)-180)>5)bearingRetry();else bearingAnimN=0}
 window.addEventListener('deviceorientation',e=>{if(e.alpha!=null){heading=360-e.alpha;renderArrow();renderHomeArrow();applyHeadingUp();renderCompass();updatePtr()}});
 
 /* ---------- SOS panels ---------- */
@@ -545,6 +562,22 @@ const sessionStartTs=Date.now();
 function fixSane(l){
   if(!myLoc)return true;
   const la=+l.acc, ma=+myLoc.acc;
+  /* 1.255 (Hilal's own diagnosis, proven in code: the arrow jumps with
+     the blue circle to the signal-strength place). Both providers feed
+     the same dot: GPS every 1 s and NETWORK (the cell/signal place,
+     displaced toward the tower) every 2 s, pushed with no provider
+     name, and this gate let a network fix through whenever its
+     accuracy was <=150 m and its jump fit 120+accuracies — so the dot,
+     halo and arrow rushed to the signal place and back on the next GPS
+     fix. Now the provider travels with the fix: a network fix never
+     overrides a fresh GPS fix (<=15 s, <=60 m); it serves only when GPS
+     is stale/absent. And a GPS fix returning from a network-planted dot
+     is never imprisoned by the jump gate. */
+  if(l.prov==='network'&&myLoc.prov==='gps'){
+    const age=(l.at&&myLoc.at)?l.at-myLoc.at:0;
+    if(age<15000&&(!isFinite(ma)||ma<=60))return false;
+  }
+  if(l.prov==='gps'&&myLoc.prov==='network'&&!(isFinite(la)&&la>150))return true;
   if(isFinite(la)&&la>150&&(!isFinite(ma)||ma<=150))return false;
   if(l.at&&myLoc.at&&l.at>myLoc.at&&l.at-myLoc.at<10000){
     // 1.168: cold-start correction — in the first 15 s of a session a fix
@@ -1830,7 +1863,7 @@ function dispTau(from,goal){
 }
 function dispStep(now){
   if(!dispLoc||!dispGoal)return true;
-  const dt=dispLastTs?Math.min(0.1,(now-dispLastTs)/1000):0.016;
+  const dt=dispLastTs?Math.min(0.034,(now-dispLastTs)/1000):0.016; /* 1.255: cap a frame's step — glide only, no jump after a pause */
   dispLastTs=now;
   const d=hav(dispLoc.lat,dispLoc.lng,dispGoal.lat,dispGoal.lng);
   if(d<0.3){dispLoc={lat:dispGoal.lat,lng:dispGoal.lng,acc:dispGoal.acc};return true}
@@ -1888,7 +1921,7 @@ function ptrHeading(){
   return phoneHeading();
 }
 let ptrGreen=false;
-let ptrSmooth=null, ptrKey='';
+let ptrSmooth=null, ptrKey='', ptrFrozenKey='';
 let ptrFrozen=false;
 function updatePtr(){
   const ptr=document.getElementById('mePtr');if(!ptr)return;
@@ -1909,7 +1942,11 @@ function updatePtr(){
   // shortest arc per update, and a smaller fraction the closer he is,
   // where bearing noise is largest. A new target resets the glide.
   const key=navTarget.lat+','+navTarget.lng;
-  if(key!==ptrKey){ptrKey=key;ptrSmooth=null;ptrFrozen=false}
+  /* 1.255 (Hilal: the arrow jumped again — smooth glide only): a new
+     target no longer resets the angle to snap onto it; the arrow
+     glides from wherever it points to the new pin. Only the very
+     first angle ever is seeded. */
+  if(key!==ptrKey){ptrKey=key;ptrFrozen=false;ptrFrozenKey=''}
   // 1.223 (Hilal's field report, 2026-12-04): inside the arrival zone
   // the bearing is pure GPS wander — the range is a few metres and the
   // fixes wander by metres, so the raw angle flipped side to side and
@@ -1928,7 +1965,8 @@ function updatePtr(){
   // pointer showed unrotated (pointing up) or with the previous
   // target's stale angle. That first inside-R update now falls through
   // and seeds the angle once; every later inside-R update holds it.
-  if(inR&&ptrSmooth!=null){ptrFrozen=true;ptr.style.opacity=ddPtr<=12?'.25':'1';return}
+  if(inR&&ptrSmooth!=null&&(ptrFrozenKey===key||angDiff((tb-mapObj.getBearing()+360)%360,(ptrSmooth+360)%360)<=2)){
+    ptrFrozen=true;ptrFrozenKey=key;ptr.style.opacity=ddPtr<=12?'.25':'1';return}
   ptrFrozen=inR;
   const raw=tb-mapObj.getBearing();
   // 1.248: TIME-based glide (was per-call: while walking, azimuth is
@@ -1938,7 +1976,13 @@ function updatePtr(){
   // turn fast. A rAF continuation below finishes the glide between
   // fixes instead of waiting for the next call.
   const nowMs=(typeof performance!=='undefined'&&performance.now)?performance.now():Date.now();
-  const dtP=ptr._ts?Math.min(1,(nowMs-ptr._ts)/1000):0.016;
+  /* 1.255: dt was capped at a whole second, so after any pause (azimuth
+     steady while walking, calls only on the 1 s fix) one frame covered
+     up to 92% of the error — the jump Hilal saw. Cap dt at two frames
+     and slew at <=4 deg a frame (<=240 deg/s); the rAF continuation
+     below carries the glide smoothly to the pin. */
+  const dtRaw=ptr._ts?(nowMs-ptr._ts)/1000:0.016;
+  const dtP=Math.min(0.034,dtRaw);
   ptr._ts=nowMs;
   let ptrErr=0;
   if(ptrSmooth==null)ptrSmooth=raw;
@@ -1948,7 +1992,10 @@ function updatePtr(){
     const still=!(gpsCourse!=null&&Date.now()-gpsCourseTs<8000);
     if(still)tau=Math.abs(ptrErr)>25?0.35:(Math.abs(ptrErr)>5?0.55:Math.max(tau,1.4));
     const f=1-Math.exp(-dtP/tau);
-    ptrSmooth=(ptrSmooth+ptrErr*f+360)%360;
+    let ptrStep=ptrErr*f;
+    const ptrMax=Math.min(4,240*Math.max(dtRaw,0.001));
+    if(ptrStep>ptrMax)ptrStep=ptrMax;else if(ptrStep<-ptrMax)ptrStep=-ptrMax;
+    ptrSmooth=(ptrSmooth+ptrStep+360)%360;
     ptrErr=((raw-ptrSmooth+540)%360)-180;
   }
   ptr.style.transform='translate(-50%,-50%) rotate('+ptrSmooth+'deg)';

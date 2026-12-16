@@ -333,6 +333,7 @@ public class MainActivity extends Activity {
             JSONObject o = new JSONObject();
             o.put("lat", l.getLatitude()); o.put("lng", l.getLongitude());
             o.put("at", l.getTime()); o.put("acc", l.getAccuracy());
+            o.put("prov", l.getProvider()); /* 1.255: the page must tell GPS from the network/signal place */
             final String js = "window.__onLoc&&window.__onLoc(" + o.toString() + ")";
             web.post(() -> web.evaluateJavascript(js, null));
         } catch (Exception ignored) {}
@@ -496,6 +497,7 @@ public class MainActivity extends Activity {
                 JSONObject o = new JSONObject();
                 o.put("lat", l.getLatitude()); o.put("lng", l.getLongitude());
                 o.put("at", l.getTime()); o.put("acc", l.getAccuracy());
+                o.put("prov", l.getProvider()); /* 1.255: GPS vs network/signal place */
                 return o.toString();
             } catch (Exception e) { return "{}"; }
         }
