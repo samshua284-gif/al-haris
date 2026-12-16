@@ -92,7 +92,7 @@ function applyStaticLang(){
    1.143, so the exact-match walker missed it at every version bump and
    the footer never translated. The walker skips #appFooter (above) and
    footerPaint owns its text in both languages. */
-const APP_VERSION='1.252';
+const APP_VERSION='1.253';
 function footerPaint(){const f=$('appFooter');if(f)f.textContent=L('الحارس ','The Guardian ')+APP_VERSION+L(' — مشروع مجاني لكل إنسان، في كل بلد.',' — a free project for every human, in every country.')}
 function localizeStyle(st){
   if(uiLang!=='en'||!st)return st;
@@ -239,7 +239,11 @@ function gauge(net,obj,otherHas,otherName,tech){
 function hav(a,b,c,d){const R=6371000,t=Math.PI/180;const x=(c-a)*t,y=(d-b)*t;const h=Math.sin(x/2)**2+Math.cos(a*t)*Math.cos(c*t)*Math.sin(y/2)**2;return 2*R*Math.asin(Math.sqrt(h))}
 function brg(a,b,c,d){const t=Math.PI/180;const y=Math.sin((d-b)*t)*Math.cos(c*t);const x=Math.cos(a*t)*Math.sin(c*t)-Math.sin(a*t)*Math.cos(c*t)*Math.cos((d-b)*t);return (Math.atan2(y,x)/t+360)%360}
 function fmtDist(m){if(m==null||!isFinite(m))return '—';return m>=1000?(m/1000).toFixed(1)+L(' كم',' km'):Math.round(m)+L(' م',' m')}
-function chipDist(m){return m<1000?Math.round(m/5)*5+L(' م',' m'):(m<10000?(m/1000).toFixed(2)+L(' كم',' km'):fmtDist(m))}
+/* 1.253 (Hilal's field report): the chip rounded metres to the nearest
+   5, so while deviating sideways — where the direct distance grows only
+   quadratically — «المتبقّي» sat on one value for a minute. It now counts
+   single metres, as he asked («حساب المتر»). */
+function chipDist(m){return m<1000?Math.round(m)+L(' م',' m'):(m<10000?(m/1000).toFixed(2)+L(' كم',' km'):fmtDist(m))}
 /* 1.217: a saved place's coordinates as paste-ready plain text —
    decimal degrees at 6dp, "lat, lng" (WhatsApp / any maps app).
    Formats the STORED values; nothing is re-measured. */
@@ -2004,15 +2008,24 @@ function renderHalo(){
 /* 1.160: remaining ALONG THE LINE (Hilal's design): the counter falls
    only by progress projected onto the straight origin-to-target line.
    Sideways deviation does not reduce it; backward deviation increases
-   it — the increase is the deviation itself. */
+   it — the increase is the deviation itself.
+   1.253 (Hilal's field report, 2026-12-16): he deviated from the path
+   and «على الخط» stopped counting for a minute until he returned —
+   pure projection is EXACTLY constant while walking sideways. The
+   sideways deviation itself now counts too, like backward deviation:
+   remaining = along-line remainder + the walk back to the line, so
+   the counter moves metre by metre while deviating and while
+   returning, and on the line it is unchanged (deviation 0). */
 function lineRemaining(){
   if(!navLine||!myLoc)return null;
   const R=6371000,rad=Math.PI/180,latO=navLine.oLat*rad;
   const dxT=(navLine.tLng-navLine.oLng)*rad*R*Math.cos(latO),dyT=(navLine.tLat-navLine.oLat)*rad*R;
   const L2=dxT*dxT+dyT*dyT;if(L2<1)return null;
   const dxP=(myLoc.lng-navLine.oLng)*rad*R*Math.cos(latO),dyP=(myLoc.lat-navLine.oLat)*rad*R;
-  const prog=(dxP*dxT+dyP*dyT)/Math.sqrt(L2);
-  return Math.max(0,Math.sqrt(L2)-prog);
+  const len=Math.sqrt(L2);
+  const prog=(dxP*dxT+dyP*dyT)/len;
+  const perp=Math.abs(dxP*dyT-dyP*dxT)/len;
+  return Math.max(0,len-prog)+perp;
 }
 function updateNav(){
   if(!mapObj)return;
