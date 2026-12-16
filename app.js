@@ -92,7 +92,7 @@ function applyStaticLang(){
    1.143, so the exact-match walker missed it at every version bump and
    the footer never translated. The walker skips #appFooter (above) and
    footerPaint owns its text in both languages. */
-const APP_VERSION='1.266';
+const APP_VERSION='1.267';
 function footerPaint(){const f=$('appFooter');if(f)f.textContent=L('الحارس ','The Guardian ')+APP_VERSION+L(' — مشروع مجاني لكل إنسان، في كل بلد.',' — a free project for every human, in every country.')}
 function localizeStyle(st){
   if(uiLang!=='en'||!st)return st;
@@ -448,12 +448,24 @@ let azNative=null,azNativeTs=0;
    frame. Azimuth renders now coalesce into one rAF, and
    applyHeadingUp never touches the bearing while the user is
    gesturing or the map is zooming (below). */
-let azRenderPending=false;
+let azRenderPending=false,azDeferred=false;
 function scheduleAzRender(){
+  /* 1.267 (Hilal: the map is somewhat heavy in zoom in/out). Every
+     azimuth push still ran five DOM renderers every frame DURING a
+     pinch/button zoom (1.265 only stopped the bearing write), and
+     two of them paint pages that are not even visible. While the
+     user gestures or the map zooms, azimuth renders defer entirely
+     (the latest heading is kept; one render runs at gesture end);
+     on the map page only the compass/bearing/pointer paint, off it
+     only the home arrow. */
+  if((typeof mapGesturing!=='undefined'&&mapGesturing)||(typeof mapObj!=='undefined'&&mapObj&&mapObj.isZooming&&mapObj.isZooming())){azDeferred=true;return}
   if(azRenderPending)return;
-  if(typeof requestAnimationFrame!=='function'){renderCompass();renderArrow();renderHomeArrow();applyHeadingUp();updatePtr();return}
+  const paint=()=>{azRenderPending=false;
+    if(typeof curPage!=='undefined'&&curPage==='map'){renderCompass();applyHeadingUp();updatePtr()}
+    else{renderArrow();renderHomeArrow()}};
+  if(typeof requestAnimationFrame!=='function'){paint();return}
   azRenderPending=true;
-  requestAnimationFrame(()=>{azRenderPending=false;renderCompass();renderArrow();renderHomeArrow();applyHeadingUp();updatePtr()});
+  requestAnimationFrame(paint);
 }
 window.__onAz=a=>{if(isFinite(a)){azNative=+a;azNativeTs=Date.now();scheduleAzRender()}};
 function phoneHeading(){return (azNative!=null&&Date.now()-azNativeTs<3000)?azNative:heading}
@@ -520,7 +532,14 @@ function applyHeadingUp(){if(!headingUp||!mapObj)return;
     const ploc=(typeof dispLoc!=='undefined'&&dispLoc)?dispLoc:myLoc;
     const dd=hav(ploc.lat,ploc.lng,navTarget.lat,navTarget.lng);
     const acc=(isFinite(+myLoc.acc)&&+myLoc.acc>0)?+myLoc.acc:0;
-    if(dd<=12){calmBeyondSince=0;calmBeyondDir=0;bearingAnimN=0;applyHeadingUp._ts=now;return}
+    /* 1.267 (Hilal's audit order + his own discovery): the <=12 m
+       hold meant the map NEVER rotated in the near distance — at
+       11 m, zero bearing writes while he walked around the pin
+       (simulation: quarter circle at 11 m, map stayed 0 deg while
+       the pin bearing swept to 270). The arrow already reflects to
+       the pin at <=12 m (1.264); the map now turns with it. Only
+       truly on the pin (<=2.5 m, direction meaningless) holds. */
+    if(dd<=2.5){calmBeyondSince=0;calmBeyondDir=0;bearingAnimN=0;applyHeadingUp._ts=now;return}
     const tb=brg(ploc.lat,ploc.lng,navTarget.lat,navTarget.lng);
     const d=Math.abs(((smHeading-tb+540)%360)-180);
     if(!mapGreenLock&&d<=21)mapGreenLock=true;
@@ -536,10 +555,11 @@ function applyHeadingUp(){if(!headingUp||!mapObj)return;
         applyHeadingUp._tbSm=tb;applyHeadingUp._tbKey=key;applyHeadingUp._tbTs=now}
       const dtTb=Math.min(0.5,Math.max(0.001,(now-(applyHeadingUp._tbTs||now))/1000));
       applyHeadingUp._tbTs=now;
-      const tauTb=dd<25?0.5:(dd<60?0.4:0.3);
+      const tauTb=dd<12?0.9:(dd<25?0.5:(dd<60?0.4:0.3)); /* 1.267: slower smoothing very near, against GPS wander */
       applyHeadingUp._tbSm=(applyHeadingUp._tbSm+
         (((tb-applyHeadingUp._tbSm+540)%360)-180)*(1-Math.exp(-dtTb/tauTb))+360)%360;
-      band=Math.min(3.5,Math.max(1.5,Math.atan2(Math.max(acc,4),dd)*180/Math.PI/6));
+      band=dd<12?Math.min(6,Math.max(3,Math.atan2(Math.max(acc,4),dd)*180/Math.PI/4))
+                :Math.min(3.5,Math.max(1.5,Math.atan2(Math.max(acc,4),dd)*180/Math.PI/6));
       /* 1.263 (Hilal's addition: near, the map direction with the
          arrow and the arrow with the pin does not work). 1.262 still
          turned the map to his heading on a hard deviation (>=45 deg)
@@ -775,7 +795,7 @@ function logFlickerNow(btn){
     if(code===0){const ws=state.whispers||[];const w=ws[ws.length-1];btn.textContent='✓ '+L('سُجّلت','Logged')+(w?(' — '+(w.net||'')+(w.dbm!=null?' '+w.dbm+'dBm':'')):'');}
     else if(code===1){btn.textContent=L('محفوظة من قبل — نفس الموضع قبل أقل من دقيقة','Already saved — same spot less than a minute ago');}
     else if(code===2){alert(L('لا موقع بعد — فعّل GPS وانتظر ثوانٍ حتى تظهر نقطتك، ثم اضغط من جديد','No location yet — turn on GPS and wait a few seconds for your dot, then press again'));return;}
-    else{alert(L('تعذّر التسجيل على هذا الهاتف — أخبر جدّتك','Could not log on this phone — tell Grandma'));return;}
+    else{alert(L('تعذّر التسجيل على هذا الهاتف','Could not log on this phone'));return;}
     setTimeout(()=>{btn.textContent=old},2800);
   },450);
 }
@@ -1803,7 +1823,7 @@ setTimeout(()=>{
 function initMap(){
   if(!GN)return;
   if(!window.maplibregl||!window.MAP_STYLE_ROADS){
-    $('mapView').innerHTML='<p class="dim" style="padding:16px">'+L('تعذّر تحميل محرك الخريطة على هذا الهاتف — أخبر جدّتك.','The map engine could not load on this phone — tell Grandma.')+'</p>';
+    $('mapView').innerHTML='<p class="dim" style="padding:16px">'+L('تعذّر تحميل محرك الخريطة على هذا الهاتف.','The map engine could not load on this phone.')+'</p>';
     fillPackCenters();refreshPackEst();renderPacks();renderLocStatus();updatePackButtons();
     return;
   }
@@ -1821,17 +1841,19 @@ function initMap(){
       mapObj.addControl(new maplibregl.NavigationControl({showCompass:false}));
       mapObj.on('load',()=>{mapStyleOk=true;renderMapPlaces();renderMapUser()});
       mapObj.on('style.load',()=>{updateNav();renderMapUser()});
-      mapObj.on('rotate',()=>{rotDart();updatePtr()});
+      mapObj.on('rotate',()=>{if(!mapGesturing){rotDart();updatePtr()}});
       /* 1.265: track real user gestures (originalEvent) so heading-up
          bearing writes never fight pinch zoom/pan/rotate. */
       ['movestart','zoomstart','rotatestart'].forEach(ev=>mapObj.on(ev,e=>{if(e&&e.originalEvent)mapGesturing=true}));
-      ['moveend','zoomend','rotateend'].forEach(ev=>mapObj.on(ev,()=>{if(mapGesturing){mapGesturing=false;applyHeadingUp()}}));
+      ['moveend','zoomend','rotateend'].forEach(ev=>mapObj.on(ev,()=>{
+        if(mapGesturing){mapGesturing=false;azDeferred=false;renderMapUser();scheduleAzRender();applyHeadingUp()}
+        else if(azDeferred&&!(mapObj.isZooming&&mapObj.isZooming())){azDeferred=false;scheduleAzRender()}}));
       // (1.100: the TEMP DIAGNOSTIC error box from the 1.81 blank-band
       // hunt was removed for good at Hilal's order — the hunt is over.)
 
       mapObj.on('moveend',()=>{if($('packCenter').value==='center')refreshPackEst()});
     }catch(e){
-      $('mapView').innerHTML='<p class="dim" style="padding:16px">'+L('محرك الخريطة المتجهية (WebGL) لا يعمل على هذا الهاتف — أخبر جدّتك لتعيد المحرك القديم.','The vector map engine (WebGL) does not work on this phone — tell Grandma to bring back the old engine.')+'</p>';
+      $('mapView').innerHTML='<p class="dim" style="padding:16px">'+L('محرك الخريطة المتجهية (WebGL) لا يعمل على هذا الهاتف.','The vector map engine (WebGL) does not work on this phone.')+'</p>';
     }
   }
   setTimeout(()=>{if(mapObj)mapObj.resize();renderMapPlaces();renderMapUser()},80);
@@ -1991,7 +2013,7 @@ function noteDispLoc(l){
        every 300 ms, or on arrival — GPS wander kept this rAF loop
        rendering marker+halo+bearing every frame forever, starving
        zoom gestures on his phone. */
-    if(mapObj&&mapUserMarker){
+    if(mapObj&&mapUserMarker&&!(typeof mapGesturing!=='undefined'&&mapGesturing)&&!(mapObj.isZooming&&mapObj.isZooming())){
       const lr=noteDispLoc._lr;
       const moved=!lr||hav(lr.lat,lr.lng,dispLoc.lat,dispLoc.lng)>=0.25;
       if(done||moved||now-(noteDispLoc._lrTs||0)>=300){
