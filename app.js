@@ -92,7 +92,7 @@ function applyStaticLang(){
    1.143, so the exact-match walker missed it at every version bump and
    the footer never translated. The walker skips #appFooter (above) and
    footerPaint owns its text in both languages. */
-const APP_VERSION='1.275';
+const APP_VERSION='1.276';
 function footerPaint(){const f=$('appFooter');if(f)f.textContent=L('الحارس ','The Guardian ')+APP_VERSION+L(' — مشروع مجاني لكل إنسان، في كل بلد.',' — a free project for every human, in every country.')}
 function localizeStyle(st){
   if(uiLang!=='en'||!st)return st;
@@ -554,6 +554,21 @@ function applyHeadingUp(){if(!headingUp||!mapObj)return;
        The colour's 10/19 deg hysteresis is the map mode's
        hysteresis too, so the boundary cannot flip-flop. */
     near=dd<100;
+    /* 1.276 (Hilal: all works, but sitting with the map directed
+       at a pin it moves by itself; he chose the careful fix).
+       Cause: sitting, compass wander flips the judge yellow, so
+       the desired bearing became the wandering phone heading and
+       the map crept after it. Careful fix, stationary only: while
+       NOT walking (the proven 1.275 raw-fix detector) and a target
+       is armed, the desired bearing is the PIN bearing whether
+       green or yellow — the pin sits up and stays, because the
+       displayed dot is already frozen sitting (1.275), so the pin
+       bearing itself does not wander. The moment real walking is
+       detected the 1.275 logic resumes untouched: deviated, the
+       map rotates with him; straight, pin-up fixed. No new
+       detector, no extra delay beyond the walking detection he
+       already approved in 1.275. */
+    const stationary=(typeof dispWalking!=='undefined'&&!dispWalking);
     if(near){
       const key=navTarget.lat+','+navTarget.lng;
       if(applyHeadingUp._tbSm==null||applyHeadingUp._tbKey!==key||
@@ -566,9 +581,9 @@ function applyHeadingUp(){if(!headingUp||!mapObj)return;
         (((tb-applyHeadingUp._tbSm+540)%360)-180)*(1-Math.exp(-dtTb/tauTb))+360)%360;
       band=dd<12?Math.min(6,Math.max(3,Math.atan2(Math.max(acc,4),dd)*180/Math.PI/4))
                 :Math.min(3.5,Math.max(1.5,Math.atan2(Math.max(acc,4),dd)*180/Math.PI/6));
-      if(typeof ptrGreen!=='undefined'&&ptrGreen){desired=applyHeadingUp._tbSm;proof=0;rate=60}
+      if(stationary||(typeof ptrGreen!=='undefined'&&ptrGreen)){desired=applyHeadingUp._tbSm;proof=0;rate=60}
       else{desired=smHeading;band=10;proof=0;rate=90}
-    }else if(typeof ptrGreen!=='undefined'&&ptrGreen){desired=tb;
+    }else if(stationary||(typeof ptrGreen!=='undefined'&&ptrGreen)){desired=tb;
       band=Math.min(12,Math.max(2.5,Math.atan2(Math.max(acc,4),dd)*180/Math.PI));
       proof=0;rate=60}
     else{desired=smHeading;band=10;proof=500;rate=60}
