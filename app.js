@@ -92,7 +92,7 @@ function applyStaticLang(){
    1.143, so the exact-match walker missed it at every version bump and
    the footer never translated. The walker skips #appFooter (above) and
    footerPaint owns its text in both languages. */
-const APP_VERSION='1.240';
+const APP_VERSION='1.241';
 function footerPaint(){const f=$('appFooter');if(f)f.textContent=L('الحارس ','The Guardian ')+APP_VERSION+L(' — مشروع مجاني لكل إنسان، في كل بلد.',' — a free project for every human, in every country.')}
 function localizeStyle(st){
   if(uiLang!=='en'||!st)return st;
@@ -179,6 +179,8 @@ function setLang(l){
   // names, so renderPlaces rebuilds it; map popups are rebuilt too).
   try{if(relocalizePlaceNames()){renderPlaces();renderHome();renderJourney();try{renderMapPlaces()}catch(_){}try{renderArrow();renderHomeArrow()}catch(_){}}}catch(e){}
   try{renderPacks()}catch(e){}
+  try{paintPackToggle()}catch(e){}
+  try{paintPlacesToggle()}catch(e){}
   try{salawatPaint()}catch(e){}
   try{discoveryPaint()}catch(e){}
   try{footerPaint()}catch(e){}
@@ -2645,6 +2647,29 @@ function renderLocStatus(){
 }
 $('btnLocSettings').onclick=()=>{if(GN&&GN.openLocationSettings)GN.openLocationSettings()};
 $('btnLocOn').onclick=()=>{if(GN&&GN.openLocationSettings)GN.openLocationSettings()};
+/* 1.241 (Hilal's order, 2026-12-16): foggy-yellow box beside
+   «مسح كل الخرائط المنزّلة» hides the downloaded-packs list (display
+   only — packs themselves untouched); pressing it again shows «إظهار»
+   and brings the list back. Label painted via L() (data-nolang keeps
+   the static walker off it), repainted on language switch. */
+let packsHidden=false;
+function paintPackToggle(){
+  const b=$('btnTogglePacks'),list=$('packsList');if(!b||!list)return;
+  list.classList.toggle('hidden',packsHidden);
+  b.textContent=packsHidden?L('إظهار','Show'):L('إخفاء','Hide');
+}
+function togglePacksHidden(){packsHidden=!packsHidden;paintPackToggle();return packsHidden}
+$('btnTogglePacks').onclick=()=>{togglePacksHidden()};
+/* 1.241 addition (Hilal, same sitting): same foggy-yellow hide/show
+   box for the saved-places list — display only, data untouched. */
+let placesHidden=false;
+function paintPlacesToggle(){
+  const b=$('btnTogglePlaces'),list=$('homePlaces');if(!b||!list)return;
+  list.classList.toggle('hidden',placesHidden);
+  b.textContent=placesHidden?L('إظهار','Show'):L('إخفاء','Hide');
+}
+function togglePlacesHidden(){placesHidden=!placesHidden;paintPlacesToggle();return placesHidden}
+$('btnTogglePlaces').onclick=()=>{togglePlacesHidden()};
 $('btnClearTiles').onclick=()=>{
   if(!confirm(L('مسح كل الخرائط المنزّلة وسجلات الحزم؟','Erase all downloaded maps and pack records?')))return;
   GN.clearTiles();renderPacks();
