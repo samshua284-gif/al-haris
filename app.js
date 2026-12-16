@@ -92,7 +92,7 @@ function applyStaticLang(){
    1.143, so the exact-match walker missed it at every version bump and
    the footer never translated. The walker skips #appFooter (above) and
    footerPaint owns its text in both languages. */
-const APP_VERSION='1.269';
+const APP_VERSION='1.270';
 function footerPaint(){const f=$('appFooter');if(f)f.textContent=L('الحارس ','The Guardian ')+APP_VERSION+L(' — مشروع مجاني لكل إنسان، في كل بلد.',' — a free project for every human, in every country.')}
 function localizeStyle(st){
   if(uiLang!=='en'||!st)return st;
@@ -471,6 +471,7 @@ window.__onAz=a=>{if(isFinite(a)){azNative=+a;azNativeTs=Date.now();scheduleAzRe
 function phoneHeading(){return (azNative!=null&&Date.now()-azNativeTs<3000)?azNative:heading}
 let calmBeyondSince=0,calmBeyondDir=0,bearingAnim=false,bearingAnimN=0,bearingStepTs=0;
 let mapGreenLock=false,smHeading=null,smHeadingTs=0,greenRelSince=0;
+let mapAway=false; // 1.270: walking away from the pin (heading in the away hemisphere)
 function bearingRetry(){if(bearingAnim||typeof requestAnimationFrame!=='function')return;
   if(++bearingAnimN>300)return; /* ~5 s of frames, then wait for the next sensor call */
   bearingAnim=true;requestAnimationFrame(()=>{bearingAnim=false;applyHeadingUp()})}
@@ -547,6 +548,25 @@ function applyHeadingUp(){if(!headingUp||!mapObj)return;
       if(!greenRelSince)greenRelSince=now;
       else if(now-greenRelSince>=600){mapGreenLock=false;greenRelSince=0}}
     else greenRelSince=0;
+    /* 1.270 (Hilal's field report, screenshot remaining 79 m: walking
+       OPPOSITE the pin, yet the pin stayed up and the arrow pointed
+       up toward it — why does the pin not go behind him and the
+       arrow point back?). Near (<100 m) the desired bearing was
+       ALWAYS the smoothed pin bearing (1.263), so inside 100 m the
+       map never turned with him however he walked; far away it
+       already turned to his heading on deviation. A smoothed
+       heading plainly away (>=120 deg off the pin bearing —
+       the distance is actually growing; sideways 90 keeps pin-up) now engages heading-up at
+       every distance: desired bearing is his smoothed heading, the
+       pin goes behind him and the arrow (pin bearing minus map
+       bearing) points back, yellow. Hysteresis releases at <=60 deg
+       back to pin-up, so the boundary cannot flip-flop; deviation
+       <120 near keeps the 1.263 map/arrow/pin together, and
+       straight-at-pin stability (1.257) is untouched. Judged on
+       the smoothed heading, so walking azimuth swing neither
+       engages it aligned nor drops it opposite. */
+    if(d>=120)mapAway=true;
+    else if(d<=60)mapAway=false;
     near=dd<100;
     if(near){
       const key=navTarget.lat+','+navTarget.lng;
@@ -569,11 +589,15 @@ function applyHeadingUp(){if(!headingUp||!mapObj)return;
          together, aligned or deviated (colour still judges his
          heading). Smoothing/glide quickened (tauTb 1.4->0.5 under
          25 m) so it actually arrives while he walks near. */
-      desired=applyHeadingUp._tbSm;proof=0;rate=60
+      desired=applyHeadingUp._tbSm;proof=0;rate=60;
+      /* 1.270: walking away near, heading-up wins over pin-up (see
+         mapAway above) — one smooth sweep, band 10 deg so azimuth
+         swing does not sway the map once turned. */
+      if(mapAway){desired=smHeading;band=10;proof=0;rate=90}
     }else if(mapGreenLock){desired=tb;
       band=Math.min(12,Math.max(2.5,Math.atan2(Math.max(acc,4),dd)*180/Math.PI));
       proof=0;rate=60}
-  }else{mapGreenLock=false;greenRelSince=0}
+  }else{mapGreenLock=false;greenRelSince=0;mapAway=false}
   const err=((desired-lastBearingApplied+540)%360)-180;
   if(Math.abs(err)<=band){calmBeyondSince=0;calmBeyondDir=0;bearingAnimN=0;applyHeadingUp._ts=now;return}
   const dir=err>0?1:-1;
@@ -2177,13 +2201,13 @@ function updatePtr(){
     if(!ptr._trAnchor)ptr._trAnchor={lat:ploc.lat,lng:ploc.lng,ts:nowT};
     else{
       const dA=hav(ptr._trAnchor.lat,ptr._trAnchor.lng,ploc.lat,ploc.lng);
-      if(dA>60||nowT-ptr._trAnchor.ts>30000){ptr._trAnchor={lat:ploc.lat,lng:ploc.lng,ts:nowT};ptr._trDev=null}
+      if(dA>60||nowT-ptr._trAnchor.ts>120000){ptr._trAnchor={lat:ploc.lat,lng:ploc.lng,ts:nowT};ptr._trDev=null} // 1.270: slow/stop-start walk still completes a segment
       else if(dA>=15){
         ptr._trDev=angDiff(brg(ptr._trAnchor.lat,ptr._trAnchor.lng,ploc.lat,ploc.lng),tb);
         ptr._trTs=nowT;ptr._trAnchor={lat:ploc.lat,lng:ploc.lng,ts:nowT};
       }
     }
-    if(ptr._trDev!=null&&nowT-(ptr._trTs||0)<15000)travelDev=ptr._trDev;
+    if(ptr._trDev!=null&&nowT-(ptr._trTs||0)<30000)travelDev=ptr._trDev; // 1.270: slow walk, segment witness lasts to the next segment
   }else{ptr._trAnchor=null;ptr._trDev=null}
   /* 1.260 (Hilal's field report, screenshot: remaining 19 m): deviating
      near the pin, about twenty metres out, the arrow neither turned
@@ -2347,8 +2371,23 @@ function updatePtr(){
          while <=8 s old (it only refreshes every >=6 m walked, so
          the 2.5 s freshness left most of each chord unable to earn)
          provided the front is not plainly deviated (>25 deg). */
-      const travelOk=travelDev!=null&&travelDev<=12&&(ptr._dSmPh==null||ptr._dSmPh<22);
       const dCourseAny=gpsCourse!=null?angDiff(gpsCourse,tb):null;
+      /* 1.270 (Hilal's addition: in some distance yellow does not
+         turn green). Walking direct with the phone front held
+         angled >=22 deg: the travel witness was blocked by the
+         smoothed front, the <=8 s course witness by front >25 deg,
+         and green earned by the fresh course was fast-yellowed by
+         the angled front itself (1.265) and head-blocked — yellow
+         for that whole stretch. Actual travel is the truth over
+         front angle: the travel witness stands while the recent
+         course is not plainly deviated (<25 deg, <=8 s), whatever
+         the front angle; standing facing away (course old, front
+         deviated) and walking away (course deviated) still block
+         it, so no stale green. */
+      const courseRecent=gpsCourse!=null&&Date.now()-gpsCourseTs<8000;
+      const travelOk=travelDev!=null&&travelDev<=12&&
+        ((courseRecent&&dCourseAny<25)||ptr._dSmPh==null||ptr._dSmPh<22);
+      const directTravel=travelOk||(courseRecent&&dCourseAny<=12);
       const staleCourseOk=gpsCourse!=null&&Date.now()-gpsCourseTs<8000&&dCourseAny<=10&&(dPh==null||dPh<=25);
       /* 1.264 (Hilal's order): green, once earned parallel, is FIXED —
          heading noise while parallel no longer flashes yellow. It is
@@ -2381,7 +2420,12 @@ function updatePtr(){
            (>=12 deg), the spike is large (>=max(3.5 m, 0.35*acc)),
            or >=2 m persists a full 2 s (real parallel-offset walk). */
         const dSmPh=ptr._dSmPh;
-        if(dSmPh!=null&&dSmPh>=22){if(!ptr._devSince)ptr._devSince=Date.now()}
+        /* 1.270: an angled front while travel is direct (course /
+           travel witness on the pin) is how he holds the phone, not
+           a deviation — fast-yellow must not fire on it. A real
+           turn deviates the course too, so yellow still arrives. */
+        if(directTravel)ptr._devSince=0;
+        else if(dSmPh!=null&&dSmPh>=22){if(!ptr._devSince)ptr._devSince=Date.now()}
         else if(dSmPh==null||dSmPh<18)ptr._devSince=0;
         if(perp!=null&&Math.abs(perp)>=2){if(!ptr._perpSince)ptr._perpSince=Date.now()}
         else if(perp==null||Math.abs(perp)<1.5)ptr._perpSince=0;
@@ -2413,7 +2457,7 @@ function updatePtr(){
         const clearLat=perp==null||Math.abs(perp)<1||
           (d<=3&&(Math.abs(perp)<2||perpShrunk))||
           (Math.abs(signedErr)>=2&&Math.sign(signedErr)!==ptrCrossBlock&&d<=10);
-        const clearTravel=travelOk&&(perp==null||Math.abs(perp)<2||perpShrunk);
+        const clearTravel=directTravel&&(perp==null||Math.abs(perp)<2||perpShrunk); // 1.270: course-direct also clears a head-block (perp guard stands)
         if((clearLat&&!(ptr._headBlock&&dPh!=null&&dPh>15))||clearTravel){
           ptrCrossBlock=0;ptrGreenLine=null;ptr._headBlock=false;ptr._crossPerp=0}
       }
@@ -3202,7 +3246,7 @@ $('btnOpenMapDl').onclick=()=>{showPage('map');setTimeout(()=>{const el=$('packC
 $('btnBackFromMap').onclick=()=>showPage('home');
 $('btnLayerRoads').onclick=()=>setMapLayer(false);
 $('btnLayerSat').onclick=()=>setMapLayer(true);
-$('btnHeadingUp').onclick=()=>{headingUp=!headingUp;$('btnHeadingUp').classList.toggle('gold',headingUp);lastBearingApplied=null;mapGreenLock=false;smHeading=null;greenRelSince=0;if(headingUp){applyHeadingUp()}else if(mapObj){try{mapObj.easeTo({bearing:0,duration:300})}catch(e){}}};
+$('btnHeadingUp').onclick=()=>{headingUp=!headingUp;$('btnHeadingUp').classList.toggle('gold',headingUp);lastBearingApplied=null;mapGreenLock=false;smHeading=null;greenRelSince=0;mapAway=false;if(headingUp){applyHeadingUp()}else if(mapObj){try{mapObj.easeTo({bearing:0,duration:300})}catch(e){}}};
 $('btnMyLoc').onclick=()=>{
   hidePackPreviewDot(); // 1.232: returning to my place ends the pack preview dot
   if(!myLoc){if(GN&&GN.requestLocation)GN.requestLocation();alert(L('لا إشارة GPS بعد: امنح التطبيق إذن الموقع وفعّل GPS ثم انتظر ثوانٍ.','No GPS signal yet: grant the app location permission, turn on GPS, then wait a few seconds.'));return}
