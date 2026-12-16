@@ -92,7 +92,7 @@ function applyStaticLang(){
    1.143, so the exact-match walker missed it at every version bump and
    the footer never translated. The walker skips #appFooter (above) and
    footerPaint owns its text in both languages. */
-const APP_VERSION='1.265';
+const APP_VERSION='1.266';
 function footerPaint(){const f=$('appFooter');if(f)f.textContent=L('الحارس ','The Guardian ')+APP_VERSION+L(' — مشروع مجاني لكل إنسان، في كل بلد.',' — a free project for every human, in every country.')}
 function localizeStyle(st){
   if(uiLang!=='en'||!st)return st;
@@ -2587,6 +2587,11 @@ function packNameKey(lat,lng,lang){return lat.toFixed(5)+','+lng.toFixed(5)+'|'+
    label removes only the addition. */
 function packStructuralBase(name){
   let n=(name||'').replace(/\s*\(\d+\s*(?:كم|km)\)\s*$/,'').replace(/\s*\(\u2066?(-?[\d.]+),\s*(-?[\d.]+)\u2069?\)\s*$/,'');
+  // 1.266 (Hilal's report): a my-location pack downloaded while the
+  // GPS fix was old was stored as «آخر موقع معروف (قبل …)» — it then
+  // lost its fixed name and its «تسمية» button (copy took its place).
+  // It IS a «موقعي الحالي» pack: structural, renameable, label added only.
+  if(/^آخر موقع معروف/.test(n)||/^Last known location/.test(n))return 'موقعي الحالي';
   return (n==='موقعي الحالي'||n==='My current location'||n==='مركز الخريطة'||n==='Map centre')?n:'';
 }
 function packRenameable(pk){return !!packStructuralBase(pk&&pk.name)}
@@ -2617,7 +2622,7 @@ function packDisplayName(pk){
   if(name==='موقعي الحالي'||name==='My current location')base=L('موقعي الحالي','My current location');
   else if(name==='مركز الخريطة'||name==='Map centre')base=L('مركز الخريطة','Map centre');
   else if(/^إحداثيات\s/.test(name)||/^Coordinates\s/.test(name))base=L('إحداثيات ','Coordinates ')+name.replace(/^(?:إحداثيات|Coordinates)\s+/,'');
-  else if(/^آخر موقع معروف/.test(name)||/^Last known location/.test(name))base=L('آخر موقع معروف','Last known location');
+  else if(/^آخر موقع معروف/.test(name)||/^Last known location/.test(name))base=L('موقعي الحالي','My current location'); // 1.266: stored last-known pack shows its fixed name again
   else if(AUTO_PLACE_NAME_RE.test(name)||name==='مكاني'||name==='My place')base=L('مكاني','My place');
   else{
     base=name;
@@ -2691,7 +2696,10 @@ function packCenterCoords(){
   if(v==='search'&&searchedPlace)return{lat:searchedPlace.lat,lng:searchedPlace.lng,name:searchedDisplayName()};
   if(v==='center'&&mapObj){const c=mapObj.getCenter();return{lat:c.lat,lng:c.lng,name:L('مركز الخريطة','Map centre')}}
   if(v&&v[0]==='p'){const p=(state.places||[])[+v.slice(1)];if(p)return{lat:p.lat,lng:p.lng,name:p.name}}
-  if(myLoc)return{lat:myLoc.lat,lng:myLoc.lng,name:fixAgeMs()<180000?L('موقعي الحالي','My current location'):L('آخر موقع معروف (','Last known location (')+fmtAge(fixAgeMs())+')'};
+  if(myLoc)return{lat:myLoc.lat,lng:myLoc.lng,name:L('موقعي الحالي','My current location'),
+    // 1.266: the pack is stored under its fixed structural name even
+    // when the fix is old; the age is shown in the estimate only.
+    displayName:fixAgeMs()<180000?L('موقعي الحالي','My current location'):L('موقعي الحالي (آخر قراءة ','My current location (last reading ')+fmtAge(fixAgeMs())+')'};
   return null;
 }
 function fillPackCenters(){
@@ -2717,7 +2725,7 @@ function refreshPackEst(){
   if(!packDownloading)$('btnDownloadPack').disabled=false;
   try{
     const info=JSON.parse(GN.packInfo(c.lat,c.lng,packRadius));
-    $('packEst').textContent='≈ '+(info.newTiles!==undefined?info.newTiles:info.tiles)+L(' عنصر جديد يُنزَّل (طرق متجهية + أقمار) · ≈ ',' new items to download (vector roads + satellite) · ≈ ')+info.mb+L(' ميغا',' MB')+(info.sharedTiles?L(' · و',' · and ')+info.sharedTiles+L(' بلاطة موجودة على هاتفك أصلًا من حزم سابقة — تُشارَك ولا تُنزَّل من جديد',' tiles are already on your phone from earlier packs — shared, not downloaded again'):'')+L(' · المركز: ',' · centre: ')+c.name+L(' · النطاق ',' · range ')+packRadius+L(' كم',' km')+(info.glyphs?L(' · يشمل خطوط الأسماء (عربية ولاتينية) (~٥ ميغا، تُنزَّل مرة واحدة فقط)',' · includes the name fonts (Arabic and Latin) (~5 MB, downloaded once only)'):'')
+    $('packEst').textContent='≈ '+(info.newTiles!==undefined?info.newTiles:info.tiles)+L(' عنصر جديد يُنزَّل (طرق متجهية + أقمار) · ≈ ',' new items to download (vector roads + satellite) · ≈ ')+info.mb+L(' ميغا',' MB')+(info.sharedTiles?L(' · و',' · and ')+info.sharedTiles+L(' بلاطة موجودة على هاتفك أصلًا من حزم سابقة — تُشارَك ولا تُنزَّل من جديد',' tiles are already on your phone from earlier packs — shared, not downloaded again'):'')+L(' · المركز: ',' · centre: ')+(c.displayName||c.name)+L(' · النطاق ',' · range ')+packRadius+L(' كم',' km')+(info.glyphs?L(' · يشمل خطوط الأسماء (عربية ولاتينية) (~٥ ميغا، تُنزَّل مرة واحدة فقط)',' · includes the name fonts (Arabic and Latin) (~5 MB, downloaded once only)'):'')
       +(packRadius>=500?L(' ⚠️ تنبيه قبل التنزيل: حزمة كبيرة — على اتصال بطيء قد تأخذ نحو ',' ⚠️ Before downloading: a large pack — on a slow connection it may take about ')+Math.max(1,Math.round(info.mb/2))+L(' دقيقة، وعلى واي فاي سريع نحو ',' minutes, on fast Wi-Fi about ')+Math.max(1,Math.round(info.mb/15))+L(' دقيقة، وقد يكبر الحجم في المدن الكثيفة. نزّلها على واي فاي إن أمكن، وتأكد من مساحة هاتفك.',' minutes, and size can grow in dense cities. Download on Wi-Fi if you can, and check your phone space.'):'');
   }catch(e){$('packEst').textContent=''}
 }
