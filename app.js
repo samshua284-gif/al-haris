@@ -42,7 +42,7 @@ const AR2EN={
 'نزّل وأنت متصل بالإنترنت. إذن الإنترنت في هذا التطبيق للتنزيل وحده — الخريطة نفسها تعمل بلا اتصال.':'Download while you are online. Internet permission in this app is for downloading only — the map itself works offline.',
 'مركز الحزمة':'Pack centre','موقعي الحالي':'My current location','النطاق':'Range',
 'ابحث عن موقع بالاسم (أي بلد في العالم)':'Search a place by name (any country in the world)','ابحث':'Search',
-'أو أدخل إحداثيات أي موقع في العالم (خط العرض، خط الطول)':'Or enter coordinates of any place in the world (latitude, longitude)','استخدم الإحداثيات':'Use coordinates',
+'أو أدخل إحداثيات أي موقع في العالم (خط العرض، خط الطول)':'Or enter coordinates of any place in the world (latitude, longitude)','استخدم الإحداثيات':'Use coordinates','حذف الإحداثيات':'Delete coordinates',
 '٢٥ كم':'25 km','٥٠ كم':'50 km','٥٠٠ كم':'500 km',
 'حزمة ٥٠٠ كم «ذكية»: أدقّ التفاصيل قرب المركز، وتقلّ تدريجيًا كلما ابتعدت — فتبقى بحجم معقول بدل أكثر من غيغا.':'The 500 km pack is "smart": finest detail near the centre, easing off as you go further — so it stays a reasonable size instead of over a gigabyte.',
 'نزّل الحزمة (طرق متجهية + أقمار — أسماء الأماكن بلغة التطبيق)':'Download the pack (vector roads + satellite — place names in the app language)',
@@ -92,7 +92,7 @@ function applyStaticLang(){
    1.143, so the exact-match walker missed it at every version bump and
    the footer never translated. The walker skips #appFooter (above) and
    footerPaint owns its text in both languages. */
-const APP_VERSION='1.227';
+const APP_VERSION='1.228';
 function footerPaint(){const f=$('appFooter');if(f)f.textContent=L('الحارس ','The Guardian ')+APP_VERSION+L(' — مشروع مجاني لكل إنسان، في كل بلد.',' — a free project for every human, in every country.')}
 function localizeStyle(st){
   if(uiLang!=='en'||!st)return st;
@@ -1980,6 +1980,7 @@ function fillPackCenters(){
   if(coordPlace){const o4=document.createElement('option');o4.value='coords';o4.textContent='🧭 '+coordPlace.name;sel.appendChild(o4);}
   // 1.130: saved places no longer offered as pack centres (Hilal: the list would keep accumulating) — centres are current location or map centre only.
   if(cur)sel.value=cur;
+  const del=$('btnDelCoords');if(del)del.classList.toggle('hidden',!coordPlace); // 1.228
 }
 function refreshPackEst(){
   if(!GN||!GN.packInfo)return;
@@ -2284,6 +2285,22 @@ window.__onCoordName=function(res){
   $('packCoordMsg').textContent=L('المركز الآن: ','Centre is now: ')+coordPlace.name+L(' — اختر النطاق (٢٥ أو ٥٠ أو ٥٠٠ كم) ثم نزّل الحزمة.',' — choose the range (25, 50 or 500 km), then download the pack.');
   refreshPackEst();
 };
+/* 1.228 (Hilal's order): delete the typed coordinates from the pack-centre
+   list. Downloaded packs keep their place name and location untouched —
+   this only removes the centre entry. If the coordinates were the chosen
+   centre, selection returns clearly to My current location. */
+function doDeleteCoords(){
+  if(!coordPlace)return;
+  const wasChosen=$('packCenter').value==='coords';
+  coordPlace=null;
+  $('packCoordInp').value='';
+  fillPackCenters();
+  if(wasChosen)$('packCenter').value='loc';
+  $('packCoordMsg').textContent=L('حُذفت الإحداثيات من قائمة المركز. الحزمة المنزّلة باقية باسم موقعها وموقعه كما هي.','Coordinates deleted from the centre list. The downloaded pack remains with its place name and location, untouched.')
+    +(wasChosen?L(' المركز الآن: موقعي الحالي.',' Centre is now: My current location.'):'');
+  refreshPackEst();
+}
+$('btnDelCoords').onclick=doDeleteCoords;
 $('btnPackCoord').onclick=doPackCoords;
 $('packCoordInp').addEventListener('keydown',e=>{if(e.key==='Enter')doPackCoords()});
 $('packCenter').addEventListener('change',refreshPackEst);
