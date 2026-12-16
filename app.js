@@ -42,6 +42,7 @@ const AR2EN={
 'نزّل وأنت متصل بالإنترنت. إذن الإنترنت في هذا التطبيق للتنزيل وحده — الخريطة نفسها تعمل بلا اتصال.':'Download while you are online. Internet permission in this app is for downloading only — the map itself works offline.',
 'مركز الحزمة':'Pack centre','موقعي الحالي':'My current location','النطاق':'Range',
 'ابحث عن موقع بالاسم (أي بلد في العالم)':'Search a place by name (any country in the world)','ابحث':'Search',
+'أو أدخل إحداثيات أي موقع في العالم (خط العرض، خط الطول)':'Or enter coordinates of any place in the world (latitude, longitude)','استخدم الإحداثيات':'Use coordinates',
 '٢٥ كم':'25 km','٥٠ كم':'50 km','٥٠٠ كم':'500 km',
 'حزمة ٥٠٠ كم «ذكية»: أدقّ التفاصيل قرب المركز، وتقلّ تدريجيًا كلما ابتعدت — فتبقى بحجم معقول بدل أكثر من غيغا.':'The 500 km pack is "smart": finest detail near the centre, easing off as you go further — so it stays a reasonable size instead of over a gigabyte.',
 'نزّل الحزمة (طرق متجهية + أقمار — أسماء الأماكن بلغة التطبيق)':'Download the pack (vector roads + satellite — place names in the app language)',
@@ -91,7 +92,7 @@ function applyStaticLang(){
    1.143, so the exact-match walker missed it at every version bump and
    the footer never translated. The walker skips #appFooter (above) and
    footerPaint owns its text in both languages. */
-const APP_VERSION='1.225';
+const APP_VERSION='1.226';
 function footerPaint(){const f=$('appFooter');if(f)f.textContent=L('الحارس ','The Guardian ')+APP_VERSION+L(' — مشروع مجاني لكل إنسان، في كل بلد.',' — a free project for every human, in every country.')}
 function localizeStyle(st){
   if(uiLang!=='en'||!st)return st;
@@ -1960,8 +1961,10 @@ function renderJourney(){
   ds.textContent=myLoc?(fmtDist(hav(myLoc.lat,myLoc.lng,p.lat,p.lng))+L(' منك الآن — اضغط لبدء الرحلة',' from you now — tap to start the journey')):L('اضغط لبدء الرحلة على الخريطة','Tap to start the journey on the map');
 }
 let searchedPlace=null; // 1.225: place found by name search (worldwide geocoding)
+let coordPlace=null; // 1.226: centre typed as coordinates (any place in the world)
 function packCenterCoords(){
   const v=$('packCenter').value;
+  if(v==='coords'&&coordPlace)return coordPlace;
   if(v==='search'&&searchedPlace)return searchedPlace;
   if(v==='center'&&mapObj){const c=mapObj.getCenter();return{lat:c.lat,lng:c.lng,name:L('مركز الخريطة','Map centre')}}
   if(v&&v[0]==='p'){const p=(state.places||[])[+v.slice(1)];if(p)return{lat:p.lat,lng:p.lng,name:p.name}}
@@ -1974,6 +1977,7 @@ function fillPackCenters(){
   const o1=document.createElement('option');o1.value='loc';o1.textContent=L('موقعي الحالي','My current location');sel.appendChild(o1);
   const o2=document.createElement('option');o2.value='center';o2.textContent=L('مركز الخريطة الحالي','Current map centre');sel.appendChild(o2);
   if(searchedPlace){const o3=document.createElement('option');o3.value='search';o3.textContent='🔎 '+searchedPlace.name;sel.appendChild(o3);}
+  if(coordPlace){const o4=document.createElement('option');o4.value='coords';o4.textContent='🧭 '+coordPlace.name;sel.appendChild(o4);}
   // 1.130: saved places no longer offered as pack centres (Hilal: the list would keep accumulating) — centres are current location or map centre only.
   if(cur)sel.value=cur;
 }
@@ -2198,6 +2202,66 @@ window.__onPlaceSearch=function(res){
 };
 $('btnPackSearch').onclick=doPackSearch;
 $('packSearchInp').addEventListener('keydown',e=>{if(e.key==='Enter')doPackSearch()});
+/* 1.226 (Hilal's order): type/paste coordinates of any place in the world
+   as the pack centre, then download 25/50/500 km around it. Accepts
+   "lat, lon", "lat lon", geo:lat,lon, lat=.. lon=.., N/E/S/W letters,
+   DMS (22°56'00"N 57°32'00"E) and Arabic-Indic digits. Invalid input is
+   rejected with a clear message; nothing is guessed silently. */
+function parseCoords(raw){
+  let s=(''+(raw||'')).trim();
+  if(!s)return{err:'empty'};
+  s=s.replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[۰-۹]/g,d=>'۰۱۲۳۴۵۶۷۸۹'.indexOf(d));
+  s=s.replace(/٫/g,'.').replace(/،/g,',').replace(/^geo:/i,'').split(/[?;]/)[0];
+  const kv=s.match(/lat(?:itude)?\s*[:=]?\s*(-?[\d.]+)[^\d-]+l(?:on|ng)(?:gitude)?\s*[:=]?\s*(-?[\d.]+)/i);
+  if(kv)return checkCoords(parseFloat(kv[1]),parseFloat(kv[2]));
+  const dms=[...s.matchAll(/(-?\d+(?:\.\d+)?)\s*[°d]\s*(?:(\d+(?:\.\d+)?)\s*['′m]\s*)?(?:(\d+(?:\.\d+)?)\s*(?:["″s])\s*)?([NSEW])?/gi)]
+    .filter(m=>m[2]!==undefined||m[4]);
+  if(dms.length>=2){
+    const val=m=>{let v=Math.abs(parseFloat(m[1]))+(parseFloat(m[2])||0)/60+(parseFloat(m[3])||0)/3600;
+      if(parseFloat(m[1])<0||/^[SW]$/i.test(m[4]||''))v=-v;return v};
+    let a=dms[0],b=dms[1];
+    if(/^[EW]$/i.test(a[4]||'')&&/^[NS]$/i.test(b[4]||'')){const t=a;a=b;b=t}
+    return checkCoords(val(a),val(b));
+  }
+  const parts=s.replace(/([NSEW])/gi,' $1 ').split(/[\s,]+/).filter(Boolean);
+  const nums=[];let latSign=0,lngSign=0,seen=0;
+  for(const p of parts){
+    if(/^[NS]$/i.test(p)){if(seen<=1)latSign=/^S$/i.test(p)?-1:1;continue}
+    if(/^[EW]$/i.test(p)){lngSign=/^W$/i.test(p)?-1:1;continue}
+    if(/^-?\d+(?:\.\d+)?$/.test(p)){nums.push(parseFloat(p));seen++}
+    else return{err:'format'};
+  }
+  if(nums.length!==2)return{err:'format'};
+  const lat=latSign?Math.abs(nums[0])*latSign:nums[0];
+  const lng=lngSign?Math.abs(nums[1])*lngSign:nums[1];
+  return checkCoords(lat,lng);
+}
+function checkCoords(lat,lng){
+  if(!isFinite(lat)||!isFinite(lng))return{err:'format'};
+  if(Math.abs(lat)>90&&Math.abs(lat)<=180&&Math.abs(lng)<=90)return{err:'swapped'};
+  if(Math.abs(lat)>90)return{err:'lat'};
+  if(Math.abs(lng)>180)return{err:'lng'};
+  return{lat:lat,lng:lng};
+}
+function doPackCoords(){
+  const r=parseCoords($('packCoordInp').value);
+  const msg=$('packCoordMsg');
+  if(r.err){
+    msg.textContent=
+      r.err==='empty'?L('أدخل الإحداثيات أولًا، مثال: 22.9333, 57.5333','Enter the coordinates first, e.g. 22.9333, 57.5333'):
+      r.err==='swapped'?L('يبدو أن الرقمين معكوسان: خط العرض أولًا (بين ‎-90 و90) ثم خط الطول. صحّحهما وأعد المحاولة.','The two numbers look swapped: latitude first (between -90 and 90), then longitude. Fix them and try again.'):
+      r.err==='lat'?L('خط العرض غير صحيح: يجب أن يكون بين ‎-90 و90.','Latitude is not valid: it must be between -90 and 90.'):
+      r.err==='lng'?L('خط الطول غير صحيح: يجب أن يكون بين ‎-180 و180.','Longitude is not valid: it must be between -180 and 180.'):
+      L('لم أفهم الإحداثيات. اكتبها هكذا: خط العرض، خط الطول — مثال: 22.9333, 57.5333','I could not read those coordinates. Write them as latitude, longitude — e.g. 22.9333, 57.5333');
+    return;
+  }
+  coordPlace={lat:r.lat,lng:r.lng,name:L('إحداثيات ','Coordinates ')+r.lat.toFixed(5)+', '+r.lng.toFixed(5)};
+  fillPackCenters();$('packCenter').value='coords';
+  msg.textContent=L('المركز الآن: ','Centre is now: ')+coordPlace.name+L(' — اختر النطاق (٢٥ أو ٥٠ أو ٥٠٠ كم) ثم نزّل الحزمة.',' — choose the range (25, 50 or 500 km), then download the pack.');
+  refreshPackEst();
+}
+$('btnPackCoord').onclick=doPackCoords;
+$('packCoordInp').addEventListener('keydown',e=>{if(e.key==='Enter')doPackCoords()});
 $('packCenter').addEventListener('change',refreshPackEst);
 document.querySelectorAll('.packR').forEach(b=>b.onclick=()=>{
   document.querySelectorAll('.packR').forEach(x=>x.classList.remove('sel'));
