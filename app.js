@@ -92,7 +92,7 @@ function applyStaticLang(){
    1.143, so the exact-match walker missed it at every version bump and
    the footer never translated. The walker skips #appFooter (above) and
    footerPaint owns its text in both languages. */
-const APP_VERSION='1.262';
+const APP_VERSION='1.263';
 function footerPaint(){const f=$('appFooter');if(f)f.textContent=L('الحارس ','The Guardian ')+APP_VERSION+L(' — مشروع مجاني لكل إنسان، في كل بلد.',' — a free project for every human, in every country.')}
 function localizeStyle(st){
   if(uiLang!=='en'||!st)return st;
@@ -515,12 +515,20 @@ function applyHeadingUp(){if(!headingUp||!mapObj)return;
         applyHeadingUp._tbSm=tb;applyHeadingUp._tbKey=key;applyHeadingUp._tbTs=now}
       const dtTb=Math.min(0.5,Math.max(0.001,(now-(applyHeadingUp._tbTs||now))/1000));
       applyHeadingUp._tbTs=now;
-      const tauTb=dd<25?1.4:(dd<60?0.9:0.35);
+      const tauTb=dd<25?0.5:(dd<60?0.4:0.3);
       applyHeadingUp._tbSm=(applyHeadingUp._tbSm+
         (((tb-applyHeadingUp._tbSm+540)%360)-180)*(1-Math.exp(-dtTb/tauTb))+360)%360;
       band=Math.min(3.5,Math.max(1.5,Math.atan2(Math.max(acc,4),dd)*180/Math.PI/6));
-      if(mapGreenLock||d<45){desired=applyHeadingUp._tbSm;proof=0;rate=45}
-      else{desired=smHeading;band=5;proof=250;rate=60}
+      /* 1.263 (Hilal's addition: near, the map direction with the
+         arrow and the arrow with the pin does not work). 1.262 still
+         turned the map to his heading on a hard deviation (>=45 deg)
+         near, parting map from arrow/pin exactly when he is close
+         and needs them together. Near, the desired bearing is now
+         ALWAYS the smoothed pin bearing: map, arrow and pin up
+         together, aligned or deviated (colour still judges his
+         heading). Smoothing/glide quickened (tauTb 1.4->0.5 under
+         25 m) so it actually arrives while he walks near. */
+      desired=applyHeadingUp._tbSm;proof=0;rate=60
     }else if(mapGreenLock){desired=tb;
       band=Math.min(12,Math.max(2.5,Math.atan2(Math.max(acc,4),dd)*180/Math.PI));
       proof=0;rate=60}
@@ -531,11 +539,11 @@ function applyHeadingUp(){if(!headingUp||!mapObj)return;
   if(proof&&Math.abs(err)<35){
     if(dir!==calmBeyondDir){calmBeyondDir=dir;calmBeyondSince=now;applyHeadingUp._ts=now;bearingRetry();return}
     if(now-calmBeyondSince<proof){applyHeadingUp._ts=now;bearingRetry();return}}
-  const cap=Math.min(near?1.2:2,rate*Math.max(bearingStepTs?(now-bearingStepTs)/1000:0.016,0.001));
+  const cap=Math.min(near?2.5:2,rate*Math.max(bearingStepTs?(now-bearingStepTs)/1000:0.016,0.001));
   bearingStepTs=now;
   let step;
   if(near){const dtSt=Math.min(0.05,Math.max(0.001,applyHeadingUp._ts?(now-applyHeadingUp._ts)/1000:0.016));
-    step=err*(1-Math.exp(-dtSt/0.35))}
+    step=err*(1-Math.exp(-dtSt/0.2))}
   else step=err*0.25;
   applyHeadingUp._ts=now;
   if(step>cap)step=cap;else if(step<-cap)step=-cap;
@@ -1997,8 +2005,10 @@ function ptrHeading(){
 }
 let ptrGreen=false;
 let ptrChordHoldSince=0; // 1.258: lagging-chord green hold window start
+let ptrChordBlock=false; // 1.263: deviated course outlived the hold; front alone cannot re-earn until it aligns/stales
 let ptrSmooth=null, ptrKey='', ptrFrozenKey='';
 let ptrFrozen=false;
+let ptrFrozenGeo=null; // 1.263: frozen arrow's geographic angle
 function updatePtr(){
   const ptr=document.getElementById('mePtr');if(!ptr)return;
   if(!navTarget||!myLoc||!mapObj){ptr.style.display='none';ptrSmooth=null;ptrKey='';ptrFrozen=false;return}
@@ -2022,7 +2032,7 @@ function updatePtr(){
      target no longer resets the angle to snap onto it; the arrow
      glides from wherever it points to the new pin. Only the very
      first angle ever is seeded. */
-  if(key!==ptrKey){ptrKey=key;ptrFrozen=false;ptrFrozenKey='';ptrChordHoldSince=0;ptr._nearAlignSince=0}
+  if(key!==ptrKey){ptrKey=key;ptrFrozen=false;ptrFrozenKey='';ptrChordHoldSince=0;ptrChordBlock=false;ptrFrozenGeo=null;ptr._nearAlignSince=0}
   // 1.223 (Hilal's field report, 2026-12-04): inside the arrival zone
   // the bearing is pure GPS wander — the range is a few metres and the
   // fixes wander by metres, so the raw angle flipped side to side and
@@ -2033,12 +2043,8 @@ function updatePtr(){
   // moment he is outside R again. The <=12 m fade still applies.
   const ddPtr=hav(ploc.lat,ploc.lng,navTarget.lat,navTarget.lng);
   const accPtr=(isFinite(+myLoc.acc)&&+myLoc.acc>0)?+myLoc.acc:0;
-  /* 1.262 (Hilal's addition): near the pin, inside/near the big blue
-     accuracy circle, the arrow carries the 'near' class — thicker
-     rimmed line and outlined head (style.css) so its colour stays
-     visible on top of the blue; and the <=12 m fade to .25 is gone,
-     the colour no longer disappears on the pin. */
-  if(ptr.classList)ptr.classList.toggle('near',ddPtr<=Math.max(30,accPtr));
+  /* 1.263 (Hilal's order): the thick 'near' arrow of 1.262 is deleted
+     («احذف السهم المريب») — the arrow returns exactly as it was. */
   const inR=ddPtr<=Math.max(20,accPtr);
   /* 1.260 (Hilal's field report, screenshot: remaining 19 m): deviating
      near the pin, about twenty metres out, the arrow neither turned
@@ -2065,7 +2071,7 @@ function updatePtr(){
       const threshN=13+Math.min(12,Math.atan2(Math.max(accPtr,4),ddPtr)*180/Math.PI/4+Math.max(0,20-ddPtr)*0.5);
       const phN=phoneHeading();
       const chordLag=(gpsCourse!=null&&Date.now()-gpsCourseTs<2500&&phN!=null&&angDiff(phN,tb)<13);
-      if((dN>=threshN&&!chordLag)||(!ptrGreen&&dN<=8)){nearLive=true;ptr._nearAlignSince=0}
+      if((dN>=threshN&&!chordLag)||(!ptrGreen&&(dN<=10||(phN!=null&&angDiff(phN,tb)<=10)))){nearLive=true;ptr._nearAlignSince=0}
       else if(dN<=8&&ptrFrozenKey!==key&&ptrSmooth!=null&&
               angDiff((tb-mapObj.getBearing()+360)%360,(ptrSmooth+360)%360)>2){
         /* Returning from a near deviation: stay live while the glide
@@ -2087,8 +2093,19 @@ function updatePtr(){
   // target's stale angle. That first inside-R update now falls through
   // and seeds the angle once; every later inside-R update holds it.
   if(inR&&!nearLive&&ptrSmooth!=null&&(ptrFrozenKey===key||angDiff((tb-mapObj.getBearing()+360)%360,(ptrSmooth+360)%360)<=2)){
-    ptrFrozen=true;ptrFrozenKey=key;ptr.style.opacity='1';return}
-  if(nearLive)ptrFrozenKey=''; // 1.260: re-freeze only once re-aimed (error<=2 above)
+    /* 1.263: the freeze held the SCREEN angle and returned without
+       touching the transform — while 1.262 made the map itself rotate
+       near the pin, so the frozen arrow parted from the pin as the
+       map turned under it. The freeze now holds the GEOGRAPHIC angle
+       and the screen transform is recomputed against the live map
+       bearing on every call (the map 'rotate' event calls updatePtr),
+       so arrow and pin stay together while the map turns. */
+    if(ptrFrozenKey!==key||ptrFrozenGeo==null)ptrFrozenGeo=(ptrSmooth+mapObj.getBearing()+360)%360;
+    ptrFrozen=true;ptrFrozenKey=key;
+    ptrSmooth=(ptrFrozenGeo-mapObj.getBearing()+360)%360;
+    ptr.style.transform='translate(-50%,-50%) rotate('+ptrSmooth+'deg)';
+    ptr.style.opacity=ddPtr<=12?'.25':'1';return}
+  if(nearLive){ptrFrozenKey='';ptrFrozenGeo=null} // 1.260: re-freeze only once re-aimed (error<=2 above)
   ptrFrozen=inR&&!nearLive;
   const raw=tb-mapObj.getBearing();
   // 1.248: TIME-based glide (was per-call: while walking, azimuth is
@@ -2110,7 +2127,7 @@ function updatePtr(){
   if(ptrSmooth==null)ptrSmooth=raw;
   else{
     ptrErr=((raw-ptrSmooth+540)%360)-180;
-    let tau=ddPtr<25?1.0:(ddPtr<60?0.7:0.4);
+    let tau=ddPtr<25?0.35:(ddPtr<60?0.4:0.4);
     const still=!(gpsCourse!=null&&Date.now()-gpsCourseTs<8000);
     if(still)tau=Math.abs(ptrErr)>25?0.35:(Math.abs(ptrErr)>5?0.55:Math.max(tau,1.4));
     const f=1-Math.exp(-dtP/tau);
@@ -2121,7 +2138,7 @@ function updatePtr(){
     ptrErr=((raw-ptrSmooth+540)%360)-180;
   }
   ptr.style.transform='translate(-50%,-50%) rotate('+ptrSmooth+'deg)';
-  ptr.style.opacity='1';
+  ptr.style.opacity=ddPtr<=12?'.25':'1';
   if(Math.abs(ptrErr)>1&&!ptr._anim&&typeof requestAnimationFrame==='function'){
     ptr._anim=true;
     requestAnimationFrame(()=>{ptr._anim=false;updatePtr()});
@@ -2168,15 +2185,40 @@ function updatePtr(){
   const line=ptr.children&&ptr.children[0];
   if(line){
     const eh=ptrHeading();
-    if(navTargetHidden()){ptrGreen=false;ptrChordHoldSince=0} // 1.252: no green for a hidden pin
-    else if(eh==null){ptrGreen=false;ptrChordHoldSince=0}
-    else{const d=angDiff(eh,tb);
-      if(!ptrGreen&&d<=8)ptrGreen=true;
-      else if(ptrGreen&&d>=13){const ph=phoneHeading();const nowC=Date.now();
-        if(ph!=null&&angDiff(ph,tb)<13&&(!ptrChordHoldSince||nowC-ptrChordHoldSince<8000)){
+    if(navTargetHidden()){ptrGreen=false;ptrChordHoldSince=0;ptrChordBlock=false} // 1.252: no green for a hidden pin
+    else if(eh==null){ptrGreen=false;ptrChordHoldSince=0;ptrChordBlock=false}
+    else{const d=angDiff(eh,tb);const ph=phoneHeading();
+      const dPh=ph!=null?angDiff(ph,tb):null;
+      const courseFresh=gpsCourse!=null&&Date.now()-gpsCourseTs<2500;
+      const dCourse=courseFresh?angDiff(gpsCourse,tb):null;
+      /* 1.263 (Hilal's field report, screenshot: remaining 1.30 km,
+         arrow up and pin up — visibly parallel — yet the line stayed
+         yellow, «والله تعبت»). Two causes: (a) ptrHeading lets a fresh
+         GPS course rule alone, so a lagging/bent chord >8 deg blocked
+         EARNING green even with his front parallel to the pin — the
+         1.258 guard only protected green already earned; (b) the 8 deg
+         earn band is narrower than the parallel he can see (the map
+         pin-up lock itself engages at 21 deg smoothed). Green is now
+         earned by EITHER witness parallel within 10 deg — his front
+         or the fresh course — and lost only when the ruling heading
+         deviates >=15 deg with no parallel front to vouch (10/15
+         hysteresis, still far from the old green-at-21 he rejected).
+         A deviated fresh course with a parallel front holds green at
+         most 8 s (1.258 cap); after that it is a genuine deviated
+         walk and yellow returns, and the front alone cannot re-earn
+         until that course aligns or goes stale. */
+      if(!courseFresh||dCourse<=10){ptrChordBlock=false;if(dCourse!=null&&dCourse<=10)ptrChordHoldSince=0}
+      if(!ptrGreen&&!ptrChordBlock&&(d<=10||(dPh!=null&&dPh<=10))){
+        ptrGreen=true;
+        if(courseFresh&&dCourse>=15&&!ptrChordHoldSince)ptrChordHoldSince=Date.now()}
+      else if(ptrGreen&&d>=15){const nowC=Date.now();
+        if(dPh!=null&&dPh<15&&courseFresh&&dCourse>=15&&(!ptrChordHoldSince||nowC-ptrChordHoldSince<8000)){
           if(!ptrChordHoldSince)ptrChordHoldSince=nowC}
-        else{ptrGreen=false;ptrChordHoldSince=0}}
-      if(ptrGreen&&d<=8&&gpsCourse!=null&&Date.now()-gpsCourseTs<2500)ptrChordHoldSince=0}
+        else{ptrGreen=false;
+          if(courseFresh&&dCourse>=15&&dPh!=null&&dPh<15)ptrChordBlock=true;
+          ptrChordHoldSince=0}}
+      if(ptrGreen&&courseFresh&&dCourse>=15&&dPh!=null&&dPh<15&&ptrChordHoldSince&&Date.now()-ptrChordHoldSince>=8000){
+        ptrGreen=false;ptrChordBlock=true;ptrChordHoldSince=0}}
     line.className=ptrGreen?'mePtrLine on':'mePtrLine';
   }
 }
