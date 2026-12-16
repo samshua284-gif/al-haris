@@ -92,7 +92,7 @@ function applyStaticLang(){
    1.143, so the exact-match walker missed it at every version bump and
    the footer never translated. The walker skips #appFooter (above) and
    footerPaint owns its text in both languages. */
-const APP_VERSION='1.233';
+const APP_VERSION='1.234';
 function footerPaint(){const f=$('appFooter');if(f)f.textContent=L('الحارس ','The Guardian ')+APP_VERSION+L(' — مشروع مجاني لكل إنسان، في كل بلد.',' — a free project for every human, in every country.')}
 function localizeStyle(st){
   if(uiLang!=='en'||!st)return st;
@@ -1996,11 +1996,32 @@ function searchedDisplayName(){
 let packNameCache={}; // 'lat,lng|lang' -> fetched place name ('' = tried, keep stored)
 let packNamePending={};
 function packNameKey(lat,lng,lang){return lat.toFixed(5)+','+lng.toFixed(5)+'|'+lang}
+/* 1.234 (Hilal's order): «تسمية» beside update/delete renames ONLY the
+   structural packs («موقعي الحالي» / «مركز الخريطة») — place-name and
+   coordinate packs keep their own names. The custom name is stored
+   locally (survives closing), keyed by the pack's stored identity, and
+   shown exactly as he wrote it in either app language. Stored pack
+   data itself is untouched, so update/delete identity never changes. */
+function packStructuralBase(name){
+  let n=(name||'').replace(/\s*\(\d+\s*(?:كم|km)\)\s*$/,'').replace(/\s*\((-?[\d.]+),\s*(-?[\d.]+)\)\s*$/,'');
+  return (n==='موقعي الحالي'||n==='My current location'||n==='مركز الخريطة'||n==='Map centre')?n:'';
+}
+function packRenameable(pk){return !!packStructuralBase(pk&&pk.name)}
+function packCustomKey(pk){return (pk.name||'')+'|'+Number(pk.lat).toFixed(5)+','+Number(pk.lng).toFixed(5)+'|'+(pk.radiusKm||'')}
+function packCustomNames(){try{return JSON.parse(localStorage.getItem('packCustomNames')||'{}')}catch(e){return{}}}
+function packCustomName(pk){return packRenameable(pk)?(packCustomNames()[packCustomKey(pk)]||''):''}
+function setPackCustomName(pk,name){
+  const all=packCustomNames();const k=packCustomKey(pk);
+  if(name)all[k]=name;else delete all[k];
+  try{localStorage.setItem('packCustomNames',JSON.stringify(all))}catch(e){}
+}
 function packDisplayName(pk){
   let name=(pk&&pk.name)||'';
   let radius=pk&&pk.radiusKm;
   const rm=name.match(/\s*\((\d+)\s*(?:كم|km)\)\s*$/);
   if(rm){if(!radius)radius=+rm[1];name=name.slice(0,rm.index)}
+  const custom=packCustomName(pk); // 1.234: his own name, as written, both languages
+  if(custom)return custom+(radius?' ('+radius+L(' كم',' km')+')':'');
   let coordsSuffix='';
   const cm=name.match(/\s*\((-?[\d.]+),\s*(-?[\d.]+)\)\s*$/);
   if(cm){coordsSuffix=' ('+cm[1]+', '+cm[2]+')';name=name.slice(0,cm.index)}
@@ -2012,6 +2033,9 @@ function packDisplayName(pk){
   else if(AUTO_PLACE_NAME_RE.test(name))base=L('مكاني — ','My place — ')+name.match(AUTO_PLACE_NAME_RE)[1];
   else{
     base=name;
+    // 1.234: a pack downloaded by place-name search shows its
+    // coordinates too, like a pack downloaded by coordinates.
+    if(!coordsSuffix&&pk&&isFinite(pk.lat)&&isFinite(pk.lng))coordsSuffix=' ('+Number(pk.lat).toFixed(5)+', '+Number(pk.lng).toFixed(5)+')';
     const storedLang=/[\u0600-\u06FF]/.test(name)?'ar':'en';
     if(pk&&isFinite(pk.lat)&&isFinite(pk.lng)&&storedLang!==uiLang){
       const key=packNameKey(pk.lat,pk.lng,uiLang);
@@ -2164,7 +2188,7 @@ function renderPacks(){
     label.textContent='🗺️ '+packDisplayName(pk)+L(' — نطاق ',' — range ')+pk.radiusKm+L(' كم · ',' km · ')+pk.mb+L(' ميغا · ',' MB · ')+d.toLocaleDateString(uiLang==='en'?'en':'ar');
     label.onclick=()=>previewPack(pk); // 1.230: preview only — update/delete buttons stay separate and never preview
     row.appendChild(label);
-    const upd=document.createElement('button');upd.className='btn small';upd.textContent=L('تحديث','Update');
+    const upd=document.createElement('button');upd.className='btn small packBtn';upd.textContent=L('تحديث','Update');
     upd.onclick=()=>{
       // 1.133: SMART update — native checks first (vec build stamp +
       // per-tile sat ETags), counts what is new/changed, and fetches
@@ -2174,7 +2198,7 @@ function renderPacks(){
       startPackJob(job);
     };
     row.appendChild(upd);
-    const del=document.createElement('button');del.className='btn small danger';del.textContent=L('حذف الحزمة','Delete pack');
+    const del=document.createElement('button');del.className='btn small danger packBtn';del.textContent=L('حذف الحزمة','Delete pack');
     let armed=false,armT=null;
     del.onclick=()=>{
       if(!armed){armed=true;del.textContent=L('متأكد؟ احذف بلاطاتها','Sure? Delete its tiles');armT=setTimeout(()=>{armed=false;del.textContent=L('حذف الحزمة','Delete pack')},4000);return}
@@ -2186,7 +2210,24 @@ function renderPacks(){
         else $('packProgTxt').textContent=L('تعذّر الحذف — أعد المحاولة.','Deletion failed — try again.');
       },30);
     };
-    row.appendChild(del);list.appendChild(row);
+    row.appendChild(del);
+    if(packRenameable(pk)){ // 1.234: rename structural packs only
+      const ren=document.createElement('button');ren.className='btn small packBtn';ren.textContent=L('تسمية','Rename');
+      ren.onclick=()=>{
+        const inp=document.createElement('input');inp.className='inp';inp.style.flex='1';
+        inp.value=packCustomName(pk)||packStructuralBase(pk.name);
+        const save=document.createElement('button');save.className='btn small packBtn';save.textContent=L('حفظ','Save');
+        row.innerHTML='';row.appendChild(inp);row.appendChild(save);inp.focus();inp.select();
+        save.onclick=()=>{setPackCustomName(pk,inp.value.trim());renderPacks()};
+      };
+      row.appendChild(ren);
+    }else if(isFinite(pk.lat)&&isFinite(pk.lng)){ // 1.234: copy coords (search + coordinates packs)
+      const cpy=document.createElement('button');cpy.className='btn small packBtn';cpy.textContent=L('نسخ','Copy');
+      cpy.title=L('نسخ الإحداثيات','Copy coordinates');
+      cpy.onclick=()=>{if(GN&&GN.copyText)GN.copyText(fmtCoords(pk.lat,pk.lng));toast(L('نُسخت الإحداثيات: ','Coordinates copied: ')+fmtCoords(pk.lat,pk.lng))};
+      row.appendChild(cpy);
+    }
+    list.appendChild(row);
   });
   partialTiles=data.partialTiles||0;updatePackButtons();renderMapStats();
   if(!(data.packs||[]).length)list.innerHTML='<p class="dim">'+L('لا حزم بعد — نزّل أول حزمة من الأعلى.','No packs yet — download your first pack above.')+'</p>';
