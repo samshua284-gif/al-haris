@@ -92,7 +92,7 @@ function applyStaticLang(){
    1.143, so the exact-match walker missed it at every version bump and
    the footer never translated. The walker skips #appFooter (above) and
    footerPaint owns its text in both languages. */
-const APP_VERSION='1.261';
+const APP_VERSION='1.262';
 function footerPaint(){const f=$('appFooter');if(f)f.textContent=L('الحارس ','The Guardian ')+APP_VERSION+L(' — مشروع مجاني لكل إنسان، في كل بلد.',' — a free project for every human, in every country.')}
 function localizeStyle(st){
   if(uiLang!=='en'||!st)return st;
@@ -475,13 +475,31 @@ function applyHeadingUp(){if(!headingUp||!mapObj)return;
   if(smHeading==null){smHeading=raw;smHeadingTs=now}
   const dtSm=Math.min(0.5,Math.max(0.001,(now-smHeadingTs)/1000));smHeadingTs=now;
   smHeading=(smHeading+(((raw-smHeading+540)%360)-180)*(1-Math.exp(-dtSm/1.0))+360)%360;
-  if(lastBearingApplied==null){lastBearingApplied=raw;try{mapObj.easeTo({bearing:raw,duration:150})}catch(e){}return}
-  let desired=smHeading,band=10,proof=500,rate=45;
+  if(lastBearingApplied==null){lastBearingApplied=raw;applyHeadingUp._tbSm=null;applyHeadingUp._tbKey='';applyHeadingUp._ts=0;try{mapObj.easeTo({bearing:raw,duration:150})}catch(e){}return}
+  /* 1.262 (Hilal's field report): near the pin the map did not rotate
+     with the arrow to the arrow/pin direction smoothly. Causes: the
+     arrival hold below returned for the WHOLE of R=max(20 m,acc), so
+     inside ~20 m the bearing never moved at all (the same freeze
+     1.260 lifted for the arrow, still holding the map); and under
+     100 m the pin-up glide stopped up to 12 deg short at only
+     15 deg/s. Now only <=12 m holds exactly (direction meaningless
+     on the pin, as 1.260). Near (<100 m) the desired bearing is a
+     SMOOTHED pin bearing (circular EMA, tau by range — raw pin
+     bearing near the pin is GPS wander and would sway the map), the
+     stop band is a few degrees, and the glide is time-based
+     (tau 0.35 s, <=45 deg/s) so it sweeps in one smooth motion to
+     pin-up — aligned, and also while deviated <45 deg, where the
+     arrow still points pinward and the map turning to the pin is
+     what he asked for. A hard deviation (>=45 deg) near still turns
+     with his smoothed heading, damped. Far behaviour is untouched:
+     1.257 straight-at-pin stability and the 21/25 lock judgement
+     stand, as do the 1.260/1.261 arrow thresholds. */
+  let desired=smHeading,band=10,proof=500,rate=45,near=false;
   if(navTarget&&myLoc&&!navTargetHidden()){
     const ploc=(typeof dispLoc!=='undefined'&&dispLoc)?dispLoc:myLoc;
     const dd=hav(ploc.lat,ploc.lng,navTarget.lat,navTarget.lng);
     const acc=(isFinite(+myLoc.acc)&&+myLoc.acc>0)?+myLoc.acc:0;
-    if(dd<=Math.max(20,acc)){calmBeyondSince=0;calmBeyondDir=0;bearingAnimN=0;return}
+    if(dd<=12){calmBeyondSince=0;calmBeyondDir=0;bearingAnimN=0;applyHeadingUp._ts=now;return}
     const tb=brg(ploc.lat,ploc.lng,navTarget.lat,navTarget.lng);
     const d=Math.abs(((smHeading-tb+540)%360)-180);
     if(!mapGreenLock&&d<=21)mapGreenLock=true;
@@ -489,19 +507,38 @@ function applyHeadingUp(){if(!headingUp||!mapObj)return;
       if(!greenRelSince)greenRelSince=now;
       else if(now-greenRelSince>=600){mapGreenLock=false;greenRelSince=0}}
     else greenRelSince=0;
-    if(mapGreenLock){desired=tb;
+    near=dd<100;
+    if(near){
+      const key=navTarget.lat+','+navTarget.lng;
+      if(applyHeadingUp._tbSm==null||applyHeadingUp._tbKey!==key||
+         Math.abs(((tb-applyHeadingUp._tbSm+540)%360)-180)>60){
+        applyHeadingUp._tbSm=tb;applyHeadingUp._tbKey=key;applyHeadingUp._tbTs=now}
+      const dtTb=Math.min(0.5,Math.max(0.001,(now-(applyHeadingUp._tbTs||now))/1000));
+      applyHeadingUp._tbTs=now;
+      const tauTb=dd<25?1.4:(dd<60?0.9:0.35);
+      applyHeadingUp._tbSm=(applyHeadingUp._tbSm+
+        (((tb-applyHeadingUp._tbSm+540)%360)-180)*(1-Math.exp(-dtTb/tauTb))+360)%360;
+      band=Math.min(3.5,Math.max(1.5,Math.atan2(Math.max(acc,4),dd)*180/Math.PI/6));
+      if(mapGreenLock||d<45){desired=applyHeadingUp._tbSm;proof=0;rate=45}
+      else{desired=smHeading;band=5;proof=250;rate=60}
+    }else if(mapGreenLock){desired=tb;
       band=Math.min(12,Math.max(2.5,Math.atan2(Math.max(acc,4),dd)*180/Math.PI));
-      proof=0;rate=dd<100?15:60}
+      proof=0;rate=60}
   }else{mapGreenLock=false;greenRelSince=0}
   const err=((desired-lastBearingApplied+540)%360)-180;
-  if(Math.abs(err)<=band){calmBeyondSince=0;calmBeyondDir=0;bearingAnimN=0;return}
+  if(Math.abs(err)<=band){calmBeyondSince=0;calmBeyondDir=0;bearingAnimN=0;applyHeadingUp._ts=now;return}
   const dir=err>0?1:-1;
   if(proof&&Math.abs(err)<35){
-    if(dir!==calmBeyondDir){calmBeyondDir=dir;calmBeyondSince=now;bearingRetry();return}
-    if(now-calmBeyondSince<proof){bearingRetry();return}}
-  const cap=Math.min(2,rate*Math.max(bearingStepTs?(now-bearingStepTs)/1000:0.016,0.001));
+    if(dir!==calmBeyondDir){calmBeyondDir=dir;calmBeyondSince=now;applyHeadingUp._ts=now;bearingRetry();return}
+    if(now-calmBeyondSince<proof){applyHeadingUp._ts=now;bearingRetry();return}}
+  const cap=Math.min(near?1.2:2,rate*Math.max(bearingStepTs?(now-bearingStepTs)/1000:0.016,0.001));
   bearingStepTs=now;
-  let step=err*0.25;if(step>cap)step=cap;else if(step<-cap)step=-cap;
+  let step;
+  if(near){const dtSt=Math.min(0.05,Math.max(0.001,applyHeadingUp._ts?(now-applyHeadingUp._ts)/1000:0.016));
+    step=err*(1-Math.exp(-dtSt/0.35))}
+  else step=err*0.25;
+  applyHeadingUp._ts=now;
+  if(step>cap)step=cap;else if(step<-cap)step=-cap;
   lastBearingApplied=(lastBearingApplied+step+360)%360;
   try{if(mapObj.setBearing)mapObj.setBearing(lastBearingApplied);
       else mapObj.easeTo({bearing:lastBearingApplied,duration:120})}catch(e){}
@@ -1914,7 +1951,10 @@ function noteDispLoc(l){
   dispAnim=true;dispLastTs=0;
   const tick=now=>{
     const done=dispStep(now);
-    if(mapObj&&mapUserMarker)renderMapUser();
+    /* 1.262: the displayed position gliding changes the pin bearing
+       near the pin; let the map bearing glide with it frame by frame
+       instead of waiting for the next azimuth call. */
+    if(mapObj&&mapUserMarker){renderMapUser();applyHeadingUp()}
     if(done){dispAnim=false;return}
     requestAnimationFrame(tick);
   };
@@ -1993,6 +2033,12 @@ function updatePtr(){
   // moment he is outside R again. The <=12 m fade still applies.
   const ddPtr=hav(ploc.lat,ploc.lng,navTarget.lat,navTarget.lng);
   const accPtr=(isFinite(+myLoc.acc)&&+myLoc.acc>0)?+myLoc.acc:0;
+  /* 1.262 (Hilal's addition): near the pin, inside/near the big blue
+     accuracy circle, the arrow carries the 'near' class — thicker
+     rimmed line and outlined head (style.css) so its colour stays
+     visible on top of the blue; and the <=12 m fade to .25 is gone,
+     the colour no longer disappears on the pin. */
+  if(ptr.classList)ptr.classList.toggle('near',ddPtr<=Math.max(30,accPtr));
   const inR=ddPtr<=Math.max(20,accPtr);
   /* 1.260 (Hilal's field report, screenshot: remaining 19 m): deviating
      near the pin, about twenty metres out, the arrow neither turned
@@ -2041,7 +2087,7 @@ function updatePtr(){
   // target's stale angle. That first inside-R update now falls through
   // and seeds the angle once; every later inside-R update holds it.
   if(inR&&!nearLive&&ptrSmooth!=null&&(ptrFrozenKey===key||angDiff((tb-mapObj.getBearing()+360)%360,(ptrSmooth+360)%360)<=2)){
-    ptrFrozen=true;ptrFrozenKey=key;ptr.style.opacity=ddPtr<=12?'.25':'1';return}
+    ptrFrozen=true;ptrFrozenKey=key;ptr.style.opacity='1';return}
   if(nearLive)ptrFrozenKey=''; // 1.260: re-freeze only once re-aimed (error<=2 above)
   ptrFrozen=inR&&!nearLive;
   const raw=tb-mapObj.getBearing();
@@ -2075,7 +2121,7 @@ function updatePtr(){
     ptrErr=((raw-ptrSmooth+540)%360)-180;
   }
   ptr.style.transform='translate(-50%,-50%) rotate('+ptrSmooth+'deg)';
-  ptr.style.opacity=ddPtr<=12?'.25':'1';
+  ptr.style.opacity='1';
   if(Math.abs(ptrErr)>1&&!ptr._anim&&typeof requestAnimationFrame==='function'){
     ptr._anim=true;
     requestAnimationFrame(()=>{ptr._anim=false;updatePtr()});
