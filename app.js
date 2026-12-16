@@ -42,7 +42,7 @@ const AR2EN={
 'نزّل وأنت متصل بالإنترنت. إذن الإنترنت في هذا التطبيق للتنزيل وحده — الخريطة نفسها تعمل بلا اتصال.':'Download while you are online. Internet permission in this app is for downloading only — the map itself works offline.',
 'مركز الحزمة':'Pack centre','موقعي الحالي':'My current location','النطاق':'Range',
 'ابحث عن موقع بالاسم (أي بلد في العالم)':'Search a place by name (any country in the world)','ابحث':'Search',
-'أو أدخل إحداثيات أي موقع في العالم (خط العرض، خط الطول)':'Or enter coordinates of any place in the world (latitude, longitude)','استخدم الإحداثيات':'Use coordinates','حذف الإحداثيات':'Delete coordinates',
+'أو أدخل إحداثيات أي موقع في العالم (خط العرض، خط الطول)':'Or enter coordinates of any place in the world (latitude, longitude)','استخدم الإحداثيات':'Use coordinates','حذف الإحداثيات':'Delete coordinates','حذف نتائج البحث':'Delete search results',
 '٢٥ كم':'25 km','٥٠ كم':'50 km','٥٠٠ كم':'500 km',
 'حزمة ٥٠٠ كم «ذكية»: أدقّ التفاصيل قرب المركز، وتقلّ تدريجيًا كلما ابتعدت — فتبقى بحجم معقول بدل أكثر من غيغا.':'The 500 km pack is "smart": finest detail near the centre, easing off as you go further — so it stays a reasonable size instead of over a gigabyte.',
 'نزّل الحزمة (طرق متجهية + أقمار — أسماء الأماكن بلغة التطبيق)':'Download the pack (vector roads + satellite — place names in the app language)',
@@ -92,7 +92,7 @@ function applyStaticLang(){
    1.143, so the exact-match walker missed it at every version bump and
    the footer never translated. The walker skips #appFooter (above) and
    footerPaint owns its text in both languages. */
-const APP_VERSION='1.235';
+const APP_VERSION='1.236';
 function footerPaint(){const f=$('appFooter');if(f)f.textContent=L('الحارس ','The Guardian ')+APP_VERSION+L(' — مشروع مجاني لكل إنسان، في كل بلد.',' — a free project for every human, in every country.')}
 function localizeStyle(st){
   if(uiLang!=='en'||!st)return st;
@@ -1983,7 +1983,7 @@ let coordPlace=null; // 1.226: centre typed as coordinates (any place in the wor
    fetched in, message kinds) repainted through L() on every switch;
    a name fetched in the other language is never shown — coordinates
    stand alone until the re-fetch in the current language returns. */
-let packSearchMsgKind='',packCoordMsgKind='',packCoordMsgArg='',lastSearchQuery='';
+let packSearchMsgKind='',packSearchMsgArg='',packCoordMsgKind='',packCoordMsgArg='',lastSearchQuery='';
 function coordDisplayName(){
   if(!coordPlace)return '';
   const coords=fmtCoordsDisp(coordPlace.lat,coordPlace.lng);
@@ -2069,7 +2069,8 @@ function paintPackSearchMsg(){
     packSearchMsgKind==='searching'?L('جارٍ البحث… (يحتاج إنترنت)','Searching… (needs internet)'):
     packSearchMsgKind==='notfound'?L('لم يُعثر على الموقع — تأكد من الاسم والاتصال بالإنترنت ثم أعد المحاولة.','Place not found — check the name and your internet connection, then try again.'):
     packSearchMsgKind==='choose'?L('اختر الموقع ليكون مركز الحزمة:','Choose the place as the pack centre:'):
-    packSearchMsgKind==='centre'&&searchedPlace?centreMsgText(searchedDisplayName()):'';
+    packSearchMsgKind==='centre'&&searchedPlace?centreMsgText(searchedDisplayName()):
+    packSearchMsgKind==='deleted'?L('حُذفت نتائج البحث من قائمة المركز. الحزمة المنزّلة باقية باسم موقعها وموقعه كما هي.','Search results deleted from the centre list. The downloaded pack remains with its place name and location, untouched.')+(packSearchMsgArg==='wasChosen'?L(' المركز الآن: موقعي الحالي.',' Centre is now: My current location.'):''):'';
 }
 function paintPackCoordMsg(){
   const el=$('packCoordMsg');if(!el)return;
@@ -2121,6 +2122,7 @@ function fillPackCenters(){
   // 1.130: saved places no longer offered as pack centres (Hilal: the list would keep accumulating) — centres are current location or map centre only.
   if(cur)sel.value=cur;
   const del=$('btnDelCoords');if(del)del.classList.toggle('hidden',!coordPlace); // 1.228
+  const delS=$('btnDelSearch');if(delS)delS.classList.toggle('hidden',!(searchedPlace||lastSearchQuery)); // 1.236
 }
 function refreshPackEst(){
   if(!GN||!GN.packInfo)return;
@@ -2391,12 +2393,13 @@ function doPackSearch(){
   const q=($('packSearchInp').value||'').trim();
   if(!q){packSearchMsgKind='empty';paintPackSearchMsg();return}
   if(!GN||!GN.searchPlace){packSearchMsgKind='unavailable';paintPackSearchMsg();return}
-  lastSearchQuery=q;
-  packSearchMsgKind='searching';paintPackSearchMsg();
+  lastSearchQuery=q;packSearchMsgArg='';
+  packSearchMsgKind='searching';paintPackSearchMsg();fillPackCenters();
   $('packSearchRes').innerHTML='';
   GN.searchPlace(q,uiLang==='en'?'en':'ar');
 }
 window.__onPlaceSearch=function(res){
+  if(!lastSearchQuery)return; // 1.236: search deleted while reply was in flight
   if(res&&res.lang&&res.lang!==uiLang)return; // stale reply in the previous language
   const box=$('packSearchRes');box.innerHTML='';
   const list=(res&&res.results)||[];
@@ -2524,6 +2527,24 @@ function doDeleteCoords(){
   paintPackCoordMsg();
   refreshPackEst();
 }
+/* 1.236 (Hilal's order): delete the place-name search results like the
+   typed coordinates — results, searched place and search box cleared,
+   downloaded packs keep their place name and location untouched. If the
+   searched place was the chosen centre, selection returns clearly to
+   My current location. */
+function doDeleteSearch(){
+  if(!searchedPlace&&!lastSearchQuery)return;
+  const wasChosen=$('packCenter').value==='search';
+  searchedPlace=null;lastSearchQuery='';
+  $('packSearchInp').value='';
+  $('packSearchRes').innerHTML='';
+  fillPackCenters();
+  if(wasChosen)$('packCenter').value='loc';
+  packSearchMsgKind='deleted';packSearchMsgArg=wasChosen?'wasChosen':'';
+  paintPackSearchMsg();
+  refreshPackEst();
+}
+$('btnDelSearch').onclick=doDeleteSearch;
 $('btnDelCoords').onclick=doDeleteCoords;
 $('btnPackCoord').onclick=doPackCoords;
 $('packCoordInp').addEventListener('keydown',e=>{if(e.key==='Enter')doPackCoords()});
