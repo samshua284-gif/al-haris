@@ -92,7 +92,7 @@ function applyStaticLang(){
    1.143, so the exact-match walker missed it at every version bump and
    the footer never translated. The walker skips #appFooter (above) and
    footerPaint owns its text in both languages. */
-const APP_VERSION='1.230';
+const APP_VERSION='1.231';
 function footerPaint(){const f=$('appFooter');if(f)f.textContent=L('الحارس ','The Guardian ')+APP_VERSION+L(' — مشروع مجاني لكل إنسان، في كل بلد.',' — a free project for every human, in every country.')}
 function localizeStyle(st){
   if(uiLang!=='en'||!st)return st;
@@ -1984,6 +1984,46 @@ function searchedDisplayName(){
   if(searchedPlace.name&&searchedPlace.nameLang===uiLang)return searchedPlace.name;
   return L('إحداثيات ','Coordinates ')+searchedPlace.lat.toFixed(5)+', '+searchedPlace.lng.toFixed(5);
 }
+/* 1.231 (Hilal's report): downloaded-pack names are stored as ready-made
+   text in the language of download day, so the packs list stayed Arabic
+   in English. Display now follows the app language: structural parts
+   (My current location / Map centre / Coordinates / the km suffix) are
+   translated from the pack's own structure, and a place name stored in
+   the other language is re-fetched by reverse geocoding in the current
+   language while online. Until/if that fails the stored name stands as
+   stored — never invented. Stored pack data itself is untouched (the
+   stored name stays the registry identity for update/delete). */
+let packNameCache={}; // 'lat,lng|lang' -> fetched place name ('' = tried, keep stored)
+let packNamePending={};
+function packNameKey(lat,lng,lang){return lat.toFixed(5)+','+lng.toFixed(5)+'|'+lang}
+function packDisplayName(pk){
+  let name=(pk&&pk.name)||'';
+  let radius=pk&&pk.radiusKm;
+  const rm=name.match(/\s*\((\d+)\s*(?:كم|km)\)\s*$/);
+  if(rm){if(!radius)radius=+rm[1];name=name.slice(0,rm.index)}
+  let coordsSuffix='';
+  const cm=name.match(/\s*\((-?[\d.]+),\s*(-?[\d.]+)\)\s*$/);
+  if(cm){coordsSuffix=' ('+cm[1]+', '+cm[2]+')';name=name.slice(0,cm.index)}
+  let base;
+  if(name==='موقعي الحالي'||name==='My current location')base=L('موقعي الحالي','My current location');
+  else if(name==='مركز الخريطة'||name==='Map centre')base=L('مركز الخريطة','Map centre');
+  else if(/^إحداثيات\s/.test(name)||/^Coordinates\s/.test(name))base=L('إحداثيات ','Coordinates ')+name.replace(/^(?:إحداثيات|Coordinates)\s+/,'');
+  else if(/^آخر موقع معروف/.test(name)||/^Last known location/.test(name))base=L('آخر موقع معروف','Last known location');
+  else if(AUTO_PLACE_NAME_RE.test(name))base=L('مكاني — ','My place — ')+name.match(AUTO_PLACE_NAME_RE)[1];
+  else{
+    base=name;
+    const storedLang=/[\u0600-\u06FF]/.test(name)?'ar':'en';
+    if(pk&&isFinite(pk.lat)&&isFinite(pk.lng)&&storedLang!==uiLang){
+      const key=packNameKey(pk.lat,pk.lng,uiLang);
+      if(packNameCache[key])base=packNameCache[key];
+      else if(!(key in packNameCache)&&!packNamePending[key]&&GN&&GN.reversePlace){
+        packNamePending[key]=true;
+        GN.reversePlace(pk.lat,pk.lng,uiLang==='en'?'en':'ar');
+      }
+    }
+  }
+  return base+coordsSuffix+(radius?' ('+radius+L(' كم',' km')+')':'');
+}
 function centreMsgText(name){
   return L('المركز الآن: ','Centre is now: ')+name+L(' — اختر النطاق (٢٥ أو ٥٠ أو ٥٠٠ كم) ثم نزّل الحزمة.',' — choose the range (25, 50 or 500 km), then download the pack.');
 }
@@ -2012,6 +2052,11 @@ function paintPackCoordMsg(){
 }
 function relocalizePackFeature(){
   paintPackSearchMsg();paintPackCoordMsg();
+  // 1.231: downloaded-pack names follow the language too — clear failed
+  // name fetches for the new language so switching retries while online,
+  // then repaint (renderPacks re-requests any name still needed).
+  Object.keys(packNameCache).forEach(k=>{if(!packNameCache[k]&&k.endsWith('|'+uiLang))delete packNameCache[k]});
+  if(typeof renderPacks==='function')try{renderPacks()}catch(e){}
   if(coordPlace&&coordPlace.nameLang!==uiLang&&GN&&GN.reversePlace){
     if(packCoordMsgKind==='centre')packCoordMsgArg='fetching';
     paintPackCoordMsg();
@@ -2098,7 +2143,7 @@ function renderPacks(){
     const d=new Date(pk.at);
     const label=document.createElement('span');label.className='grow';label.style.cursor='pointer';
     label.title=L('معاينة على الخريطة','Preview on map');
-    label.textContent='🗺️ '+pk.name+L(' — نطاق ',' — range ')+pk.radiusKm+L(' كم · ',' km · ')+pk.mb+L(' ميغا · ',' MB · ')+d.toLocaleDateString(uiLang==='en'?'en':'ar');
+    label.textContent='🗺️ '+packDisplayName(pk)+L(' — نطاق ',' — range ')+pk.radiusKm+L(' كم · ',' km · ')+pk.mb+L(' ميغا · ',' MB · ')+d.toLocaleDateString(uiLang==='en'?'en':'ar');
     label.onclick=()=>previewPack(pk); // 1.230: preview only — update/delete buttons stay separate and never preview
     row.appendChild(label);
     const upd=document.createElement('button');upd.className='btn small';upd.textContent=L('تحديث','Update');
@@ -2370,7 +2415,19 @@ function coordNameLabel(placeName,lat,lng){
   return placeName?placeName+' ('+coords+')':L('إحداثيات ','Coordinates ')+coords;
 }
 window.__onCoordName=function(res){
-  if(!coordPlace||!res)return;
+  if(!res)return;
+  // 1.231: a downloaded pack's place name re-fetched in the app language
+  // (packDisplayName) — cache it under its own language and repaint the
+  // list; an empty reply marks the attempt so the stored name stands.
+  if(isFinite(res.lat)&&isFinite(res.lng)&&res.lang){
+    const key=packNameKey(res.lat,res.lng,res.lang);
+    if(packNamePending[key]){
+      delete packNamePending[key];
+      packNameCache[key]=(res.name||'').trim();
+      if(typeof renderPacks==='function')try{renderPacks()}catch(e){}
+    }
+  }
+  if(!coordPlace)return;
   if(res.lang&&res.lang!==uiLang)return; // stale reply in the previous language
   if(Math.abs(coordPlace.lat-res.lat)>1e-9||Math.abs(coordPlace.lng-res.lng)>1e-9)return; // stale reply for older coordinates
   const nm=(res.name||'').trim();
