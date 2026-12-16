@@ -92,7 +92,7 @@ function applyStaticLang(){
    1.143, so the exact-match walker missed it at every version bump and
    the footer never translated. The walker skips #appFooter (above) and
    footerPaint owns its text in both languages. */
-const APP_VERSION='1.260';
+const APP_VERSION='1.261';
 function footerPaint(){const f=$('appFooter');if(f)f.textContent=L('الحارس ','The Guardian ')+APP_VERSION+L(' — مشروع مجاني لكل إنسان، في كل بلد.',' — a free project for every human, in every country.')}
 function localizeStyle(st){
   if(uiLang!=='en'||!st)return st;
@@ -2016,11 +2016,11 @@ function updatePtr(){
   if(inR&&ddPtr>12&&!navTargetHidden()){
     const ehN=ptrHeading();
     if(ehN!=null){const dN=angDiff(ehN,tb);
-      const threshN=25+Math.min(12,Math.atan2(Math.max(accPtr,4),ddPtr)*180/Math.PI/4+Math.max(0,20-ddPtr)*0.5);
+      const threshN=13+Math.min(12,Math.atan2(Math.max(accPtr,4),ddPtr)*180/Math.PI/4+Math.max(0,20-ddPtr)*0.5);
       const phN=phoneHeading();
-      const chordLag=(gpsCourse!=null&&Date.now()-gpsCourseTs<2500&&phN!=null&&angDiff(phN,tb)<25);
-      if((dN>=threshN&&!chordLag)||(!ptrGreen&&dN<=21)){nearLive=true;ptr._nearAlignSince=0}
-      else if(dN<=21&&ptrFrozenKey!==key&&ptrSmooth!=null&&
+      const chordLag=(gpsCourse!=null&&Date.now()-gpsCourseTs<2500&&phN!=null&&angDiff(phN,tb)<13);
+      if((dN>=threshN&&!chordLag)||(!ptrGreen&&dN<=8)){nearLive=true;ptr._nearAlignSince=0}
+      else if(dN<=8&&ptrFrozenKey!==key&&ptrSmooth!=null&&
               angDiff((tb-mapObj.getBearing()+360)%360,(ptrSmooth+360)%360)>2){
         /* Returning from a near deviation: stay live while the glide
            re-aims at the pin, then latch the freeze again after
@@ -2108,18 +2108,29 @@ function updatePtr(){
   // when a fresh aligned course lands, so walking genuinely deviated
   // with the front held at the pin still turns yellow, just after the
   // lagging-chord window instead of inside it.
+  // 1.261 (Hilal's field report): the arrow turned green BEFORE it
+  // paralleled/equalled the pin direction — the 21/25 deg band from
+  // 1.254 earned green up to 21 deg off, visibly not straight at the
+  // pin. Green now means parallel: earned only within 8 deg of the
+  // pin bearing, lost at 13 deg (5 deg hysteresis, so no flicker on
+  // the boundary). The 1.258 lagging-chord guard and the 1.260
+  // near-pin live/freeze thresholds follow the same 8/13 band (near
+  // deviation still widened by bearing uncertainty, <=12 m freeze
+  // still absolute). The 1.257 map pin-up lock keeps its smoothed
+  // 21/25 judgement untouched, so the map stability he confirmed
+  // («جيد جدا نجاح») does not regress; only the colour is stricter.
   const line=ptr.children&&ptr.children[0];
   if(line){
     const eh=ptrHeading();
     if(navTargetHidden()){ptrGreen=false;ptrChordHoldSince=0} // 1.252: no green for a hidden pin
     else if(eh==null){ptrGreen=false;ptrChordHoldSince=0}
     else{const d=angDiff(eh,tb);
-      if(!ptrGreen&&d<=21)ptrGreen=true;
-      else if(ptrGreen&&d>=25){const ph=phoneHeading();const nowC=Date.now();
-        if(ph!=null&&angDiff(ph,tb)<25&&(!ptrChordHoldSince||nowC-ptrChordHoldSince<8000)){
+      if(!ptrGreen&&d<=8)ptrGreen=true;
+      else if(ptrGreen&&d>=13){const ph=phoneHeading();const nowC=Date.now();
+        if(ph!=null&&angDiff(ph,tb)<13&&(!ptrChordHoldSince||nowC-ptrChordHoldSince<8000)){
           if(!ptrChordHoldSince)ptrChordHoldSince=nowC}
         else{ptrGreen=false;ptrChordHoldSince=0}}
-      if(ptrGreen&&d<=21&&gpsCourse!=null&&Date.now()-gpsCourseTs<2500)ptrChordHoldSince=0}
+      if(ptrGreen&&d<=8&&gpsCourse!=null&&Date.now()-gpsCourseTs<2500)ptrChordHoldSince=0}
     line.className=ptrGreen?'mePtrLine on':'mePtrLine';
   }
 }
