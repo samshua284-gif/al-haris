@@ -92,7 +92,7 @@ function applyStaticLang(){
    1.143, so the exact-match walker missed it at every version bump and
    the footer never translated. The walker skips #appFooter (above) and
    footerPaint owns its text in both languages. */
-const APP_VERSION='1.274';
+const APP_VERSION='1.275';
 function footerPaint(){const f=$('appFooter');if(f)f.textContent=L('الحارس ','The Guardian ')+APP_VERSION+L(' — مشروع مجاني لكل إنسان، في كل بلد.',' — a free project for every human, in every country.')}
 function localizeStyle(st){
   if(uiLang!=='en'||!st)return st;
@@ -1669,7 +1669,23 @@ function syncWakeLock(){
 }
 document.addEventListener('visibilitychange',syncWakeLock);
 window.addEventListener('pagehide',wlRelease);
-function openMap(){showPage('map')}
+function openMap(){
+  /* 1.275 (Hilal's order: «نظام الخط المتقطع طبّقيه لكل الأوضاع —
+     الإشارات والدبوس وعند الانطلاق من نقطة الصفر»): opening the
+     map with a return target chosen (pin or nearest signal) or a
+     journey pin armed now arms that same target for guidance, so
+     the dashed line + arrow + colour judge run in every mode —
+     signal, pin, and the zero-counter journey start alike — not
+     only when navigation was opened through openMapAt. No camera
+     flight: opening the map to look stays opening the map to look. */
+  if(!navTarget){
+    let t=null;try{t=arrowTargetObj()}catch(_){}
+    if(journeyPin){navTarget={lat:journeyPin.lat,lng:journeyPin.lng};navKind='place'}
+    else if(t){navTarget={lat:t.lat,lng:t.lng};navKind=t.kind||'place';
+      if(navKind==='w')hideAllPlacePins();else focusPlaceAt(t.lat,t.lng)}
+  }
+  showPage('map');
+}
 // 1.145 (Hilal, field report 2026-11-24): walking back to his start pin, the
 // map opened on an unpainted view — roads cream-empty, satellite all black —
 // until «موقعي» was pressed. His tile store was proven healthy (one press
@@ -2000,25 +2016,63 @@ function renderMapPlaces(){
    continuation so it finishes even between fixes, and the CSS
    transitions are gone. myLoc stays raw for saving/arrival/distance. */
 let dispLoc=null,dispGoal=null,dispAnim=false,dispLastTs=0;
-function dispTau(from,goal){
+let dispGoalHist=[],dispWalking=false;
+/* 1.275 (Hilal's discovery: «الدائرة الزرقاء تتحرك تلقائيًا لثوانٍ،
+   ربما هذا سبب تأخر الأخضر» + «عدم ثبات الدائرة الزرقاء أتوقع هو
+   سبب تعبنا — اجعل ثباتها محور الإصلاح»). He is right: the dot
+   glided with tau 2.0 s inside the fix accuracy, so after every fix
+   it crept for seconds (exponential tail to the 0.3 m snap), lagged
+   ~3 m behind him walking, cut every corner, and the colour judge's
+   travel trail — sampled from this dot — inherited the lag, so green
+   returned seconds late after correcting course. Measured in
+   simulation (GPS wander, acc 5): standing, the old dot travelled
+   ~50 m of path in a minute chasing wander; after stopping it kept
+   moving ~25 m over the next half minute. Fix, stability first:
+   walking is detected from the raw fixes themselves (net >=3 m over
+   the last 4 fixes with path efficiency >0.6 — wander cannot fake
+   it); while walking the dot follows with tau 0.65 (lag under a
+   metre, true direction, no corner cutting); while NOT walking the
+   dot is FROZEN — wander no longer moves it at all — unless the fix
+   is persistently far (>3.5 m, then a slow approach, or beyond
+   accuracy, faster), and the creep tail ends with a 1.0 m snap
+   instead of 0.3 m. Standing dot path in simulation falls by
+   roughly half to three quarters, and movement after stopping
+   likewise; distance/arrival already used the raw fix, untouched. */
+function dispTau(from,goal,walking){
   const d=hav(from.lat,from.lng,goal.lat,goal.lng);
   const acc=(isFinite(+goal.acc)&&+goal.acc>0)?+goal.acc:10;
   if(d>80)return 0.25;              /* a real relocation: catch up fast */
-  return d<=acc?2.0:0.7;            /* wander drifts, real move follows */
+  if(walking)return 0.65;           /* walking: follow truly, small lag */
+  return d>acc?0.7:1.4;             /* stationary far fix: approach, then freeze */
 }
 function dispStep(now){
   if(!dispLoc||!dispGoal)return true;
   const dt=dispLastTs?Math.min(0.034,(now-dispLastTs)/1000):0.016; /* 1.255: cap a frame's step — glide only, no jump after a pause */
   dispLastTs=now;
   const d=hav(dispLoc.lat,dispLoc.lng,dispGoal.lat,dispGoal.lng);
-  if(d<0.3){dispLoc={lat:dispGoal.lat,lng:dispGoal.lng,acc:dispGoal.acc};return true}
-  const a=1-Math.exp(-dt/dispTau(dispLoc,dispGoal));
+  if(d<1.0){dispLoc={lat:dispGoal.lat,lng:dispGoal.lng,acc:dispGoal.acc};return true}
+  /* 1.275: stationary freeze — GPS wander around a standing man
+     must not move his blue circle at all. */
+  if(!dispWalking&&d<=3.5)return true;
+  const a=1-Math.exp(-dt/dispTau(dispLoc,dispGoal,dispWalking));
   dispLoc={lat:dispLoc.lat+(dispGoal.lat-dispLoc.lat)*a,
            lng:dispLoc.lng+(dispGoal.lng-dispLoc.lng)*a,acc:dispGoal.acc};
   return false;
 }
 function noteDispLoc(l){
   dispGoal=l;
+  /* 1.275: walking detection from the raw fixes (see dispTau). */
+  {const nowG=Date.now();
+   dispGoalHist.push({lat:l.lat,lng:l.lng,ts:nowG});
+   while(dispGoalHist.length>4)dispGoalHist.shift();
+   if(dispGoalHist.length>=4){
+     const g0=dispGoalHist[0],g3=dispGoalHist[3];
+     if(g3.ts-g0.ts<=6000){
+       const net=hav(g0.lat,g0.lng,g3.lat,g3.lng);
+       let path=0;for(let k=1;k<4;k++)path+=hav(dispGoalHist[k-1].lat,dispGoalHist[k-1].lng,dispGoalHist[k].lat,dispGoalHist[k].lng);
+       dispWalking=net>=3&&path>0&&net/path>0.6;
+     }else dispWalking=false;
+   }}
   if(!dispLoc){dispLoc={lat:l.lat,lng:l.lng,acc:l.acc};return}
   if(dispAnim||typeof requestAnimationFrame!=='function')return;
   dispAnim=true;dispLastTs=0;
@@ -2108,25 +2162,28 @@ function navLinePaint(){
 }
 function renderNavLine(){
   if(!mapObj)return;
-  const show=!!(navTarget&&myLoc&&!navTargetHidden());
+  /* 1.275: every mode — signal target, pin target, journey zero
+     start (journeyPin) — carries the same dashed line. */
+  const tgt=navTarget||journeyPin;
+  const show=!!(tgt&&myLoc&&!navTargetHidden());
   const from=show?((typeof dispLoc!=='undefined'&&dispLoc)?dispLoc:myLoc):null;
   /* style switch wiped the source: forget the signature so the
      geometry is re-uploaded into the recreated source */
   try{if(!mapObj.getSource('navlinesrc'))renderNavLine._sig=null}catch(e){renderNavLine._sig=null}
-  const sig=show?(from.lat.toFixed(6)+','+from.lng.toFixed(6)+'|'+navTarget.lat+','+navTarget.lng):'';
+  const sig=show?(from.lat.toFixed(6)+','+from.lng.toFixed(6)+'|'+tgt.lat+','+tgt.lng):'';
   if(sig===renderNavLine._sig){navLinePaint();return}
   /* endpoint moved <0.25 m: geometry on screen is identical, skip */
   const lf=renderNavLine._from;
-  if(show&&lf&&renderNavLine._sig!==null&&renderNavLine._tgt===navTarget.lat+','+navTarget.lng&&
+  if(show&&lf&&renderNavLine._sig!==null&&renderNavLine._tgt===tgt.lat+','+tgt.lng&&
      hav(lf.lat,lf.lng,from.lat,from.lng)<0.25){navLinePaint();return}
   if(!ensureNavLine())return;
   let src=null;try{src=mapObj.getSource('navlinesrc')}catch(e){}
   if(!src)return;
   try{src.setData({type:'Feature',geometry:{type:'LineString',
-    coordinates:show?[[from.lng,from.lat],[navTarget.lng,navTarget.lat]]:[]}})}catch(e){return}
+    coordinates:show?[[from.lng,from.lat],[tgt.lng,tgt.lat]]:[]}})}catch(e){return}
   renderNavLine._sig=sig;
   renderNavLine._from=show?{lat:from.lat,lng:from.lng}:null;
-  renderNavLine._tgt=show?navTarget.lat+','+navTarget.lng:'';
+  renderNavLine._tgt=show?tgt.lat+','+tgt.lng:'';
   navLinePaint();
 }
 /* 1.164: Hilal's pointer — a short YELLOW LINE glued to the front of his
@@ -2187,7 +2244,7 @@ function updatePtr(){
      stay after hiding, even inside the frozen arrival zone below
      (which returns before the colour logic). The pointer itself stays,
      only its colour resets; returning to the pin re-earns green. */
-  if(navTargetHidden()){ptrGreen=false;ptr._devVec=null;const hl=ptr.children&&ptr.children[0];if(hl)hl.className='mePtrLine'}
+  if(navTargetHidden()){ptrGreen=false;ptr._devVec=null;ptr._fastGreenUntil=0;ptr._alignSince=0;ptr._phDevMax=null;const hl=ptr.children&&ptr.children[0];if(hl)hl.className='mePtrLine'}
   const ploc=(typeof dispLoc!=='undefined'&&dispLoc)?dispLoc:myLoc;
   const tb=brg(ploc.lat,ploc.lng,navTarget.lat,navTarget.lng);
   /* 1.265 (Hilal: after deviating the arrow takes time to turn
@@ -2217,7 +2274,7 @@ function updatePtr(){
      target no longer resets the angle to snap onto it; the arrow
      glides from wherever it points to the new pin. Only the very
      first angle ever is seeded. */
-  if(key!==ptrKey){ptrKey=key;ptrFrozen=false;ptrFrozenKey='';ptrFrozenGeo=null;ptr._nearAlignSince=0;ptrGreen=false;ptr._devVec=null}
+  if(key!==ptrKey){ptrKey=key;ptrFrozen=false;ptrFrozenKey='';ptrFrozenGeo=null;ptr._nearAlignSince=0;ptrGreen=false;ptr._devVec=null;ptr._fastGreenUntil=0;ptr._alignSince=0;ptr._phDevMax=null}
   // 1.223 (Hilal's field report, 2026-12-04): inside the arrival zone
   // the bearing is pure GPS wander — the range is a few metres and the
   // fixes wander by metres, so the raw angle flipped side to side and
@@ -2293,6 +2350,54 @@ function updatePtr(){
         yellows by its angle, not by metres. */
      if(devSm<=10)ptrGreen=true;
      else if(devSm>=19)ptrGreen=false;
+     /* 1.275 (Hilal: «جميل جدا لكن عند الانحراف وتعديل المسار
+        يتأخر الأخضر في الظهور»). The travel witnesses lag a
+        correction by design (12 m / 6 m chords still hold the
+        deviated segment; measured return-to-green 5-11 s). His
+        phone front knows the correction the moment he turns it
+        back to the pin. So: a real correction turn — phone-front
+        deviation was >=30 deg within the last 8 s, now <=20 deg
+        (compass-offset tolerant), dropped >=18 deg, sustained
+        0.7 s, while the short travel chord is no longer strongly
+        deviated (<=18 deg) — earns green at once and holds it up
+        to 6 s while phone front and short chord stay near the pin
+        (<=24 deg); the hold breaks the instant either turns away,
+        and by expiry the travel witnesses have caught up. The
+        borrow trap stays shut: phone held at the pin while walking
+        deviated never made the correction turn, and turning the
+        phone alone while still walking deviated leaves the short
+        chord strongly deviated, so no green is borrowed. */
+     {const phDev=ptr._dSmPh,phSigned=ptr._signedSmPh;
+      if(phDev!=null){
+        /* the phone front itself must have TURNED recently — a
+           phone held fixed at the pin while walking deviated
+           (borrow trap) never turns, so it can never earn this. */
+        if(ptr._smPh!=null){
+          if(!ptr._smPhHist)ptr._smPhHist=[];
+          const hh=ptr._smPhHist,lastH=hh[hh.length-1];
+          if(!lastH||nowT-lastH.ts>=250){hh.push({v:ptr._smPh,ts:nowT});while(hh.length&&nowT-hh[0].ts>3500)hh.shift()}
+          ptr._phTurned=hh.length?Math.abs(((ptr._smPh-hh[0].v+540)%360)-180):0;
+        }
+        if(ptr._phDevMax==null||nowT-(ptr._phDevMaxTs||0)>8000||phDev>ptr._phDevMax){ptr._phDevMax=phDev;ptr._phDevMaxTs=nowT}
+        if(ptr._fastGreenUntil&&nowT<ptr._fastGreenUntil){
+          if(phDev<=24&&(moveDevS==null||Math.abs(moveDevS)<=34)){
+            const a=Math.max(-8,Math.min(8,phSigned))*Math.PI/180;
+            ptr._devVec={x:Math.sin(a),y:Math.cos(a),ts:nowT};devSm=Math.abs(a*180/Math.PI);ptrGreen=true;
+          }else ptr._fastGreenUntil=0;
+        }
+        if(!ptr._fastGreenUntil){
+          const corrected=moving&&moveDevS!=null&&Math.abs(moveDevS)<=18&&phDev<=20&&ptr._phDevMax>=30&&(ptr._phDevMax-phDev)>=18&&(ptr._phTurned||0)>=15;
+          if(corrected){
+            if(!ptr._alignSince)ptr._alignSince=nowT;
+            if(nowT-ptr._alignSince>=900){
+              ptr._fastGreenUntil=nowT+6000;
+              const a=Math.max(-8,Math.min(8,phSigned))*Math.PI/180;
+              ptr._devVec={x:Math.sin(a),y:Math.cos(a),ts:nowT};devSm=Math.abs(a*180/Math.PI);ptrGreen=true;
+              ptr._phDevMax=phDev;ptr._phDevMaxTs=nowT;ptr._alignSince=0;
+            }
+          }else ptr._alignSince=0;
+        }
+      }}
    }
    ptr._devSm=devSm;
    const line0=ptr.children&&ptr.children[0];
