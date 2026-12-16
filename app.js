@@ -92,7 +92,7 @@ function applyStaticLang(){
    1.143, so the exact-match walker missed it at every version bump and
    the footer never translated. The walker skips #appFooter (above) and
    footerPaint owns its text in both languages. */
-const APP_VERSION='1.258';
+const APP_VERSION='1.259';
 function footerPaint(){const f=$('appFooter');if(f)f.textContent=L('الحارس ','The Guardian ')+APP_VERSION+L(' — مشروع مجاني لكل إنسان، في كل بلد.',' — a free project for every human, in every country.')}
 function localizeStyle(st){
   if(uiLang!=='en'||!st)return st;
@@ -1618,13 +1618,16 @@ function openMapAt(lat,lng,kind){
      Central fix: opening navigation to a place un-hides any saved
      place at those coordinates, so pin + ring show together. Signal
      targets (kind 'w') never touch places. */
-  /* 1.252 (Hilal's field report): switching between two places left
-     the pin standing at the FIRST place. Opening navigation to a new
-     place now hides the previous place target's pin (saved, not
-     deleted — returning to it un-hides it, 1.250). Re-opening the
-     same target hides nothing; signal targets never touch places. */
-  if(kind!=='w'&&navTarget&&navKind!=='w'&&(navTarget.lat!==lat||navTarget.lng!==lng))hidePlaceAt(navTarget.lat,navTarget.lng);
-  if(kind!=='w')unhidePlaceAt(lat,lng);
+  /* 1.259 (Hilal's field report, screenshot): heading to another pin
+     still left the previous pin standing on the map. 1.252 hid only
+     the previous navTarget, so a pin that was merely visible — just
+     pinned, shown before an app restart, or never the armed target —
+     survived every switch. Central rule now: opening navigation to
+     a place shows THAT pin alone and hides every other saved pin
+     (saved, never deleted — heading back to any of them shows it
+     and hides the rest, in every switching path, since they all
+     funnel through openMapAt). Signal targets never touch places. */
+  if(kind!=='w')focusPlaceAt(lat,lng);
   navTarget={lat:lat,lng:lng};navKind=kind||'place';
   if(!journeyPin||journeyPin.lat!==lat||journeyPin.lng!==lng)journeyPin=null;
   /* 1.160: open a LINE SESSION for the along-track counter — the origin is
@@ -1781,20 +1784,16 @@ function unhidePlace(p){
   GN&&GN.savePlaces(JSON.stringify(state.places||[]));
   try{renderMapPlaces()}catch(_){}
 }
-function unhidePlaceAt(lat,lng){
+/* 1.259: show the navigation target pin alone — un-hide every saved
+   place at the target coordinates and hide every other saved place,
+   in one save + one repaint. Places stay saved; heading to another
+   pin reverses it. Returns whether anything changed. */
+function focusPlaceAt(lat,lng){
   let changed=false;
-  (state.places||[]).forEach(p=>{if(p.hidden&&p.lat===lat&&p.lng===lng){p.hidden=false;changed=true}});
-  if(!changed)return false;
-  GN&&GN.savePlaces(JSON.stringify(state.places||[]));
-  try{renderMapPlaces()}catch(_){}
-  return true;
-}
-/* 1.252: the mirror of unhidePlaceAt — hide every saved place at these
-   coordinates (switching away from a place target). Saved, never
-   deleted; returning un-hides it. */
-function hidePlaceAt(lat,lng){
-  let changed=false;
-  (state.places||[]).forEach(p=>{if(!p.hidden&&p.lat===lat&&p.lng===lng){p.hidden=true;changed=true}});
+  (state.places||[]).forEach(p=>{
+    const wantHidden=!(p.lat===lat&&p.lng===lng);
+    if(!!p.hidden!==wantHidden){p.hidden=wantHidden;changed=true}
+  });
   if(!changed)return false;
   GN&&GN.savePlaces(JSON.stringify(state.places||[]));
   try{renderMapPlaces()}catch(_){}
