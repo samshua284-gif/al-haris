@@ -743,17 +743,94 @@ public class MainActivity extends Activity {
             }).start();
         }
 
+        /* 1.244 (Hilal's order — no duplicate tiles): tiles live in ONE
+           shared store (tiles/{vec,sat}/z/x/y), so an overlapping pack
+           re-uses every tile already on the phone. The estimate therefore
+           counts only what is actually missing (plus known-404 tiles,
+           which are never re-fetched), and reports how many tiles are
+           already shared with packs downloaded before. */
         @JavascriptInterface public String packInfo(double lat, double lng, int radiusKm) {
             try {
-                int vec = countTiles(lat, lng, radiusKm, true);
-                int sat = countTiles(lat, lng, radiusKm, false);
+                int vec = 0, sat = 0, vecNew = 0, satNew = 0, shared = 0;
+                for (int pass = 0; pass < 2; pass++) {
+                    boolean isVec = pass == 0;
+                    int zMax = isVec ? 13 : 18;
+                    for (int z = 7; z <= zMax; z++) {
+                        int[] r = tileRange(lat, lng,
+                                isVec ? radiusForZVec(radiusKm, z) : radiusForZSAT(radiusKm, z), z);
+                        for (int x = r[0]; x <= r[1]; x++) for (int y = r[2]; y <= r[3]; y++) {
+                            File f = tileFile(isVec ? "vec" : "sat", z, x, y);
+                            if (isVec) vec++; else sat++;
+                            if (tilePresent(f, isVec) || "404".equals(etagFor(f))) shared++;
+                            else if (isVec) vecNew++; else satNew++;
+                        }
+                    }
+                }
                 int gl = missingGlyphs().size();
                 JSONObject o = new JSONObject();
                 o.put("tiles", vec + sat + gl);
-                o.put("mb", Math.round((vec * 30000L + sat * 14000L + gl * 89000L) / 104857.6) / 10.0);
+                o.put("newTiles", vecNew + satNew + gl);
+                o.put("sharedTiles", shared);
+                o.put("mb", Math.round((vecNew * 30000L + satNew * 14000L + gl * 89000L) / 104857.6) / 10.0);
+                o.put("totalMb", Math.round((vec * 30000L + sat * 14000L + gl * 89000L) / 104857.6) / 10.0);
                 o.put("glyphs", gl > 0);
                 return o.toString();
             } catch (Exception e) { return "{}"; }
+        }
+
+        /* 1.244: one shared tile store — helpers. A tile counts as present
+           when its file has bytes, or is a deliberately saved empty vector
+           tile (known-empty desert, fingerprinted EMPTY / a real ETag). */
+        private File tileFile(String layer, int z, int x, int y) {
+            return new File(new File(new File(getFilesDir(), "tiles"), layer),
+                    z + "/" + x + "/" + y + ("vec".equals(layer) ? ".pbf" : ".jpg"));
+        }
+        private boolean tilePresent(File f, boolean vec) {
+            if (!f.exists()) return false;
+            if (f.length() > 0) return true;
+            String et = vec ? etagFor(f) : null;
+            return et != null && !"404".equals(et);
+        }
+        /* Only a tile this session CREATED may be discarded with the
+           session. A pre-existing tile that was merely refreshed/updated
+           is shared with other packs and must survive a discard. */
+        private void noteSessionFile(File f, boolean existedBefore) {
+            if (!existedBefore) synchronized (sessionFiles) { sessionFiles.add(f); }
+        }
+        private String relTilePath(File f) {
+            String pp = f.getPath();
+            int i = pp.indexOf("/tiles/");
+            return i >= 0 ? pp.substring(i + 1) : pp;
+        }
+        /* Every tile path some registered pack (except exceptIdx) or the
+           Oman base skeleton still needs — the keep-set shared by pack
+           deletion and session discard, so neither can break another pack. */
+        private java.util.HashSet<String> keepTilePaths(int exceptIdx) {
+            java.util.HashSet<String> keep = new java.util.HashSet<>();
+            try {
+                JSONArray packs = new JSONArray(G.p(MainActivity.this).getString("packs", "[]"));
+                for (int i = 0; i < packs.length(); i++) {
+                    if (i == exceptIdx) continue;
+                    JSONObject e = packs.optJSONObject(i); if (e == null) continue;
+                    keep.addAll(packTilePaths(e.optDouble("lat"), e.optDouble("lng"),
+                            e.optInt("radiusKm")));
+                }
+            } catch (Exception ignored) {}
+            keep.addAll(baseSkeletonPaths());
+            return keep;
+        }
+        /* Discard = delete this session's new tiles that no registered
+           pack needs. A partial download later completed by an
+           overlapping pack has become shared and is kept. */
+        private void discardSessionFiles() {
+            java.util.List<File> mine;
+            synchronized (sessionFiles) {
+                mine = new java.util.ArrayList<>(sessionFiles);
+                sessionFiles.clear();
+            }
+            if (mine.isEmpty()) return;
+            java.util.HashSet<String> keep = keepTilePaths(-1);
+            for (File f : mine) if (!keep.contains(relTilePath(f))) f.delete();
         }
 
         @JavascriptInterface public void downloadPack(final String name, final double lat,
@@ -807,13 +884,15 @@ public class MainActivity extends Activity {
                                     if (packCancel) break;
                                     File f = new File(new File(new File(getFilesDir(), "tiles"), layer),
                                             z + "/" + x + "/" + y + (vec ? ".pbf" : ".jpg"));
-                                    if (!refresh && f.exists() && f.length() > 0) { done++; continue; } // 1.131: refresh (Update button) disables the skip — every tile re-fetched fresh, a real sync // 1.65: vec used to skip on existence alone — a 0-byte shell saved in a flaky fetch was then skipped forever and rendered as a blank tile at deep zoom
+                                    if (!refresh && tilePresent(f, vec)) { done++; continue; } // 1.244: shared store — a tile another pack already brought is never re-downloaded (incl. known-empty vec) // 1.65: vec used to skip on existence alone — a 0-byte shell saved in a flaky fetch was then skipped forever and rendered as a blank tile at deep zoom
+                                    if (!refresh && "404".equals(etagFor(f))) { done++; continue; } // 1.244: source has no such tile — never re-ask
                                     String url = vec
                                             ? tpl.replace("{z}", "" + z).replace("{x}", "" + x).replace("{y}", "" + y)
                                             : "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/" + z + "/" + y + "/" + x;
+                                    boolean existedBefore = f.exists();
                                     long got = fetchTile(url, f);
                                     if (got >= 0) { bytes += got; consecFails = 0; fresh++;
-                                        synchronized (sessionFiles) { sessionFiles.add(f); } }
+                                        noteSessionFile(f, existedBefore); }
                                     else if (got == -2) { consecFails = 0; } // 1.136: a 404 proves the connection works — it must never trip the failure abort
                                     else { fails++; if (++consecFails >= 30) { aborted = true; break; } }
                                     done++;
@@ -829,12 +908,7 @@ public class MainActivity extends Activity {
                         }
                     }
                 } catch (Exception ignored) {}
-                if (packDiscard) {
-                    synchronized (sessionFiles) {
-                        for (File f : sessionFiles) f.delete();
-                        sessionFiles.clear();
-                    }
-                }
+                if (packDiscard) discardSessionFiles(); // 1.244: never delete a tile another pack needs
                 JSONObject o = new JSONObject();
                 try {
                     o.put("ok", !packCancel && !aborted);
@@ -954,40 +1028,27 @@ public class MainActivity extends Activity {
                                     final String url = vec
                                             ? tplF.replace("{z}", "" + z).replace("{x}", "" + x).replace("{y}", "" + y)
                                             : "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/" + z + "/" + y + "/" + x;
-                                    boolean missing = !f.exists() || (f.length() == 0 && !(vec && etagFor(f) != null && !"404".equals(etagFor(f)))); // 1.137: a 0-byte vec file with a recorded fingerprint/marker is a known empty tile, not a missing one
-                                    if (missing && "404".equals(etagFor(f)) && !(vec && vecChanged)) {
+                                    boolean missing = !tilePresent(f, vec); // 1.137/1.244: a known-empty vec tile is present, not missing
+                                    if (missing && "404".equals(etagFor(f)) && vec && !vecChanged) {
+                                        // Vec 404 inside the same published build is still 404.
                                         sourceMissing.incrementAndGet(); processed.incrementAndGet();
-                                    } else if (vec && !missing && !vecChanged) {
+                                    } else if (vec && !missing && !vecChanged && !baseline) {
                                         syncedC.incrementAndGet(); processed.incrementAndGet();
-                                    } else if (missing) {
+                                    } else if (missing && !"404".equals(etagFor(f))) {
                                         newC.incrementAndGet();
                                         tasks.add(() -> fetchSmartTile(f, url, processed, updated, newC, changedC, sourceMissing, bytes, fails, consecFails, abortedF, planHolder[0]));
-                                    } else if (vec) { // existing vec, build changed
-                                        changedC.incrementAndGet();
-                                        tasks.add(() -> fetchSmartTile(f, url, processed, updated, newC, changedC, sourceMissing, bytes, fails, consecFails, abortedF, planHolder[0]));
-                                    } else { // existing satellite tile: verify, fetch in place if changed
-                                        tasks.add(() -> {
-                                            boolean fetched = false;
-                                            if (!packCancel && !abortedF.get()) {
-                                                Long va = verifiedAt(f);
-                                                if (va != null && System.currentTimeMillis() - va.longValue() < VERIFIED_TTL_MS) {
-                                                    fastC.incrementAndGet(); syncedC.incrementAndGet(); // 1.141: verified within 7 days — no server round-trip
-                                                } else {
-                                                    String et = headETag(url);
-                                                    String stored = etagFor(f);
-                                                    if (et == null || stored == null || "404".equals(stored)) unverifiable.incrementAndGet();
-                                                    else if (!et.equals(stored)) {
-                                                        changedC.incrementAndGet();
-                                                        fetchSmartTile(f, url, processed, updated, newC, changedC, sourceMissing, bytes, fails, consecFails, abortedF, planHolder[0]);
-                                                        fetched = true;
-                                                    } else { recordVerified(f); syncedC.incrementAndGet(); }
-                                                }
-                                            }
-                                            if (!fetched) {
-                                                int d = processed.incrementAndGet();
-                                                if (d % 25 == 0) pushSmartProgress(d, planHolder[0], updated.get());
-                                            }
-                                        });
+                                    } else {
+                                        /* 1.244 (Hilal: real tile updates): every other
+                                           tile is verified against the server by its
+                                           own fingerprint (HEAD ETag) and only a
+                                           changed / unfingerprinted / newly-appeared
+                                           tile is fetched. This covers: vec tiles
+                                           after a build change (was: re-fetch all),
+                                           baseline vec tiles (was: blind trust),
+                                           satellite tiles with no fingerprint (was:
+                                           never checked), and known-404 satellite
+                                           tiles (was: skipped forever). */
+                                        tasks.add(() -> verifySmartTile(f, url, vec, processed, updated, newC, changedC, syncedC, fastC, unverifiable, sourceMissing, bytes, fails, consecFails, abortedF, planHolder[0]));
                                     }
                                 }
                             }
@@ -1004,12 +1065,7 @@ public class MainActivity extends Activity {
                     catch (Exception ignored) {}
                 }
             } catch (Exception ignored) {}
-            if (packDiscard) {
-                synchronized (sessionFiles) {
-                    for (File f : sessionFiles) f.delete();
-                    sessionFiles.clear();
-                }
-            }
+            if (packDiscard) discardSessionFiles(); // 1.244: shared tiles survive
             saveTileETags();
             saveTileVerified();
             JSONObject o = new JSONObject();
@@ -1042,11 +1098,21 @@ public class MainActivity extends Activity {
                     String key = name + "|" + radiusKm + "|"
                             + Math.round(lat * 100) + "|" + Math.round(lng * 100);
                     JSONArray kept = new JSONArray();
+                    java.util.HashSet<String> myVec = vecTilePaths(lat, lng, radiusKm);
                     for (int i = 0; i < packs.length(); i++) {
                         JSONObject e = packs.optJSONObject(i); if (e == null) continue;
                         String ek = e.optString("name") + "|" + e.optInt("radiusKm") + "|"
                                 + Math.round(e.optDouble("lat") * 100) + "|" + Math.round(e.optDouble("lng") * 100);
-                        if (!ek.equals(key)) kept.put(e);
+                        if (!ek.equals(key)) {
+                            /* 1.244: a pack whose vector tiles are a subset of
+                               this just-verified pack shares those very tiles,
+                               so its build baseline advances too — updating it
+                               later will not re-fetch the same tiles again. */
+                            if (isSubsetPaths(vecTilePaths(e.optDouble("lat"),
+                                    e.optDouble("lng"), e.optInt("radiusKm")), myVec))
+                                e.put("vecTpl", tplNow);
+                            kept.put(e);
+                        }
                     }
                     kept.put(pk);
                     sp.edit().putString("packs", kept.toString()).apply();
@@ -1073,14 +1139,80 @@ public class MainActivity extends Activity {
                 java.util.concurrent.atomic.AtomicBoolean abortedF,
                 int planTotal) {
             if (!packCancel && !abortedF.get()) {
+                boolean existedBefore = f.exists();
                 long got = fetchTile(url, f);
                 if (got >= 0) { bytes.addAndGet(got); updated.incrementAndGet(); consecFails.set(0);
-                    synchronized (sessionFiles) { sessionFiles.add(f); } }
+                    noteSessionFile(f, existedBefore); }
                 else if (got == -2) { consecFails.set(0); sourceMissing.incrementAndGet(); }
                 else { fails.incrementAndGet(); if (consecFails.incrementAndGet() >= 30) abortedF.set(true); }
             }
             int d = processed.incrementAndGet();
             if (d % 10 == 0) pushSmartProgress(d, planTotal, updated.get());
+        }
+
+        /* 1.244: verify one existing (or known-404) tile against the
+           server with a HEAD request and fetch it only when it really
+           changed, has no fingerprint to compare, or has appeared at the
+           source since it 404'd. Satellite tiles verified within 7 days
+           keep their fast path (1.141). A tile the source no longer has
+           is kept locally — offline it is still the best map available. */
+        private void verifySmartTile(File f, String url, boolean vec,
+                java.util.concurrent.atomic.AtomicInteger processed,
+                java.util.concurrent.atomic.AtomicInteger updated,
+                java.util.concurrent.atomic.AtomicInteger newC,
+                java.util.concurrent.atomic.AtomicInteger changedC,
+                java.util.concurrent.atomic.AtomicInteger syncedC,
+                java.util.concurrent.atomic.AtomicInteger fastC,
+                java.util.concurrent.atomic.AtomicInteger unverifiable,
+                java.util.concurrent.atomic.AtomicInteger sourceMissing,
+                java.util.concurrent.atomic.AtomicLong bytes,
+                java.util.concurrent.atomic.AtomicInteger fails,
+                java.util.concurrent.atomic.AtomicInteger consecFails,
+                java.util.concurrent.atomic.AtomicBoolean abortedF,
+                int planTotal) {
+            boolean fetched = false;
+            if (!packCancel && !abortedF.get()) {
+                boolean present = tilePresent(f, vec);
+                Long va = vec ? null : verifiedAt(f);
+                if (present && va != null
+                        && System.currentTimeMillis() - va.longValue() < VERIFIED_TTL_MS) {
+                    fastC.incrementAndGet(); syncedC.incrementAndGet();
+                } else {
+                    String[] head = headInfo(url); // {status, etag, length}
+                    String stored = etagFor(f);
+                    if (head == null) {
+                        // Server unreachable for this tile: keep the local
+                        // copy, count it honestly, never claim sync.
+                        unverifiable.incrementAndGet();
+                    } else if ("404".equals(head[0])) {
+                        recordTile404(f);
+                        sourceMissing.incrementAndGet();
+                        if (present) syncedC.incrementAndGet(); // local copy kept
+                    } else if (!present) {
+                        // Known-404 tile has appeared at the source.
+                        newC.incrementAndGet();
+                        fetchSmartTile(f, url, processed, updated, newC, changedC, sourceMissing, bytes, fails, consecFails, abortedF, planTotal);
+                        fetched = true;
+                    } else if (vec && f.length() == 0 && "0".equals(head[2])) {
+                        syncedC.incrementAndGet(); // still a legitimately empty vec tile
+                    } else if (stored != null && !"404".equals(stored)
+                            && !"EMPTY".equals(stored) && stored.equals(head[1])) {
+                        if (!vec) recordVerified(f);
+                        syncedC.incrementAndGet();
+                    } else {
+                        // Changed, or no fingerprint to prove otherwise:
+                        // fetch it once — the fetch plants the fingerprint.
+                        if (stored == null || "EMPTY".equals(stored)) unverifiable.incrementAndGet();
+                        changedC.incrementAndGet();
+                        fetchSmartTile(f, url, processed, updated, newC, changedC, sourceMissing, bytes, fails, consecFails, abortedF, planTotal);
+                        fetched = true;
+                    }
+                }
+            }
+            if (!fetched) {
+                int d = processed.incrementAndGet();
+                if (d % 25 == 0) pushSmartProgress(d, planTotal, updated.get());
+            }
         }
 
         /* ---- Country base pack (1.34): all of Oman at wide zooms only, so zooming out
@@ -1149,13 +1281,14 @@ public class MainActivity extends Activity {
                                     if (packCancel) break;
                                     File f = new File(new File(new File(getFilesDir(), "tiles"), layer),
                                             z + "/" + x + "/" + y + (vec ? ".pbf" : ".jpg"));
-                                    if (f.exists() && f.length() > 0) { done++; continue; } // 1.65: vec used to skip on existence alone — a 0-byte shell saved in a flaky fetch was then skipped forever and rendered as a blank tile at deep zoom
+                                    if (tilePresent(f, vec) || "404".equals(etagFor(f))) { done++; continue; } // 1.244: shared store + known-404 — never re-download // 1.65: vec used to skip on existence alone — a 0-byte shell saved in a flaky fetch was then skipped forever and rendered as a blank tile at deep zoom
                                     String url = vec
                                             ? tpl.replace("{z}", "" + z).replace("{x}", "" + x).replace("{y}", "" + y)
                                             : "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/" + z + "/" + y + "/" + x;
+                                    boolean existedBefore = f.exists();
                                     long got = fetchTile(url, f);
                                     if (got >= 0) { consecFails = 0; fresh++;
-                                        synchronized (sessionFiles) { sessionFiles.add(f); } }
+                                        noteSessionFile(f, existedBefore); }
                                     else if (got == -2) { consecFails = 0; } // 1.136: a 404 proves the connection works — it must never trip the failure abort
                                     else { fails++; if (++consecFails >= 30) { aborted = true; break; } }
                                     done++;
@@ -1171,12 +1304,7 @@ public class MainActivity extends Activity {
                         }
                     }
                 } catch (Exception ignored) {}
-                if (packDiscard) {
-                    synchronized (sessionFiles) {
-                        for (File f : sessionFiles) f.delete();
-                        sessionFiles.clear();
-                    }
-                }
+                if (packDiscard) discardSessionFiles(); // 1.244: never delete a tile another pack needs
                 JSONObject o = new JSONObject();
                 try {
                     o.put("ok", !packCancel && !aborted);
@@ -1197,10 +1325,7 @@ public class MainActivity extends Activity {
             if (packThread != null && packThread.isAlive()) {
                 packDiscard = true; packCancel = true;
             } else {
-                synchronized (sessionFiles) {
-                    for (File f : sessionFiles) f.delete();
-                    sessionFiles.clear();
-                }
+                discardSessionFiles(); // 1.244: shared tiles survive
             }
         }
 
@@ -1249,7 +1374,7 @@ public class MainActivity extends Activity {
 
         /* Every tile path a regular pack (centre + radius) can own — mirrors the
            downloadPack loops, plus legacy vec z14 from the 1.28–1.31 packs. */
-        private java.util.HashSet<String> packTilePaths(double lat, double lng, int radiusKm) {
+        static java.util.HashSet<String> packTilePaths(double lat, double lng, int radiusKm) {
             java.util.HashSet<String> out = new java.util.HashSet<>();
             for (int z = 7; z <= 14; z++) {
                 int[] r = tileRange(lat, lng, radiusForZVec(radiusKm, z), z);
@@ -1262,6 +1387,20 @@ public class MainActivity extends Activity {
                     out.add("tiles/sat/" + z + "/" + x + "/" + y + ".jpg");
             }
             return out;
+        }
+
+        /* Vector tile paths a pack's smart update verifies (z7–13). */
+        static java.util.HashSet<String> vecTilePaths(double lat, double lng, int radiusKm) {
+            java.util.HashSet<String> out = new java.util.HashSet<>();
+            for (int z = 7; z <= 13; z++) {
+                int[] r = tileRange(lat, lng, radiusForZVec(radiusKm, z), z);
+                for (int x = r[0]; x <= r[1]; x++) for (int y = r[2]; y <= r[3]; y++)
+                    out.add("tiles/vec/" + z + "/" + x + "/" + y + ".pbf");
+            }
+            return out;
+        }
+        static boolean isSubsetPaths(java.util.Set<String> a, java.util.Set<String> b) {
+            return b.containsAll(a);
         }
 
         /* Real pack deletion (1.43): stops a running download first, then deletes the
@@ -1278,23 +1417,7 @@ public class MainActivity extends Activity {
                 JSONArray packs = new JSONArray(sp.getString("packs", "[]"));
                 JSONObject victim = packs.optJSONObject(idx);
                 if (victim == null) return "{\"ok\":false}";
-                java.util.HashSet<String> keep = new java.util.HashSet<>();
-                for (int i = 0; i < packs.length(); i++) {
-                    if (i == idx) continue;
-                    JSONObject e = packs.optJSONObject(i); if (e == null) continue;
-                    keep.addAll(packTilePaths(e.optDouble("lat"), e.optDouble("lng"),
-                            e.optInt("radiusKm")));
-                }
-                for (int z = 7; z <= 10; z++) {
-                    int[] r = tileRangeBbox(z);
-                    for (int x = r[0]; x <= r[1]; x++) for (int y = r[2]; y <= r[3]; y++)
-                        keep.add("tiles/vec/" + z + "/" + x + "/" + y + ".pbf");
-                }
-                for (int z = 7; z <= 9; z++) {
-                    int[] r = tileRangeBbox(z);
-                    for (int x = r[0]; x <= r[1]; x++) for (int y = r[2]; y <= r[3]; y++)
-                        keep.add("tiles/sat/" + z + "/" + x + "/" + y + ".jpg");
-                }
+                java.util.HashSet<String> keep = keepTilePaths(idx); // 1.244: same keep-set as session discard
                 java.util.HashSet<String> mine = packTilePaths(victim.optDouble("lat"),
                         victim.optDouble("lng"), victim.optInt("radiusKm"));
                 mine.removeAll(keep);
@@ -1317,6 +1440,13 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface public void clearTiles() {
             deleteRecursive(new File(getFilesDir(), "tiles"));
+            // 1.244: fingerprints describe tiles that no longer exist —
+            // a stale 404/ETag must never block a fresh download.
+            synchronized (etagMap()) { etagMap().clear(); }
+            synchronized (verifiedMap()) { verifiedMap().clear(); }
+            new File(getFilesDir(), "tile-etags.json").delete();
+            new File(getFilesDir(), "tile-verified.json").delete();
+            verifiedDirty = false;
             G.p(MainActivity.this).edit().putString("packs", "[]").apply();
         }
     }
@@ -1354,6 +1484,23 @@ public class MainActivity extends Activity {
     private void pushJs(final String js) {
         if (web == null) return;
         web.post(() -> { try { web.evaluateJavascript(js, null); } catch (Exception ignored) {} });
+    }
+
+    /* 1.244: the shared far-zoom skeleton (Oman base pack) tile paths —
+       kept by pack deletion and session discard alike. */
+    static java.util.HashSet<String> baseSkeletonPaths() {
+        java.util.HashSet<String> keep = new java.util.HashSet<>();
+        for (int z = 7; z <= 10; z++) {
+            int[] r = new int[]{ tileX(52.0, z), tileX(59.9, z), tileY(26.6, z), tileY(16.4, z) };
+            for (int x = r[0]; x <= r[1]; x++) for (int y = r[2]; y <= r[3]; y++)
+                keep.add("tiles/vec/" + z + "/" + x + "/" + y + ".pbf");
+        }
+        for (int z = 7; z <= 9; z++) {
+            int[] r = new int[]{ tileX(52.0, z), tileX(59.9, z), tileY(26.6, z), tileY(16.4, z) };
+            for (int x = r[0]; x <= r[1]; x++) for (int y = r[2]; y <= r[3]; y++)
+                keep.add("tiles/sat/" + z + "/" + x + "/" + y + ".jpg");
+        }
+        return keep;
     }
 
     /* Smart taper for the 500 km pack: full detail near the centre, coarser far away. */
@@ -1621,6 +1768,25 @@ public class MainActivity extends Activity {
             out.write(o.toString().getBytes("UTF-8"));
             out.close();
         } catch (Exception ignored) {}
+    }
+
+    /* 1.244: HEAD with status — {status, etag, contentLength}, or null
+       when the server could not be reached at all. Distinguishing a real
+       404 from a dead connection is what makes tile updates honest. */
+    private String[] headInfo(String url) {
+        HttpURLConnection c = null;
+        try {
+            c = (HttpURLConnection) new URL(url).openConnection();
+            c.setRequestMethod("HEAD");
+            c.setConnectTimeout(8000); c.setReadTimeout(8000);
+            c.setRequestProperty("User-Agent", "AlHaris-Guardian/1.244 (smart map update check)");
+            int rc = c.getResponseCode();
+            if (rc == 404) return new String[]{ "404", null, null };
+            if (rc != 200) return null;
+            return new String[]{ "200", c.getHeaderField("ETag"),
+                    String.valueOf(c.getContentLengthLong()) };
+        } catch (Exception e) { return null; }
+        finally { /* pooled connection reuse, as headETag */ }
     }
 
     private String headETag(String url) {
