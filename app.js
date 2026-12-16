@@ -92,7 +92,7 @@ function applyStaticLang(){
    1.143, so the exact-match walker missed it at every version bump and
    the footer never translated. The walker skips #appFooter (above) and
    footerPaint owns its text in both languages. */
-const APP_VERSION='1.226';
+const APP_VERSION='1.227';
 function footerPaint(){const f=$('appFooter');if(f)f.textContent=L('الحارس ','The Guardian ')+APP_VERSION+L(' — مشروع مجاني لكل إنسان، في كل بلد.',' — a free project for every human, in every country.')}
 function localizeStyle(st){
   if(uiLang!=='en'||!st)return st;
@@ -2257,9 +2257,33 @@ function doPackCoords(){
   }
   coordPlace={lat:r.lat,lng:r.lng,name:L('إحداثيات ','Coordinates ')+r.lat.toFixed(5)+', '+r.lng.toFixed(5)};
   fillPackCenters();$('packCenter').value='coords';
-  msg.textContent=L('المركز الآن: ','Centre is now: ')+coordPlace.name+L(' — اختر النطاق (٢٥ أو ٥٠ أو ٥٠٠ كم) ثم نزّل الحزمة.',' — choose the range (25, 50 or 500 km), then download the pack.');
+  msg.textContent=L('المركز الآن: ','Centre is now: ')+coordPlace.name+L(' — اختر النطاق (٢٥ أو ٥٠ أو ٥٠٠ كم) ثم نزّل الحزمة.',' — choose the range (25, 50 or 500 km), then download the pack.')
+    +(GN&&GN.reversePlace?L(' جارٍ جلب اسم الموقع…',' Fetching the place name…'):'');
   refreshPackEst();
+  /* 1.227 (Hilal's order): show the place name beside typed coordinates.
+     Reverse geocoding is online (Nominatim via the native bridge); if it
+     fails or there is no internet the coordinates stand alone, with no
+     invented name. */
+  if(GN&&GN.reversePlace)GN.reversePlace(r.lat,r.lng,uiLang==='en'?'en':'ar');
 }
+function coordNameLabel(placeName,lat,lng){
+  const coords=lat.toFixed(5)+', '+lng.toFixed(5);
+  return placeName?placeName+' ('+coords+')':L('إحداثيات ','Coordinates ')+coords;
+}
+window.__onCoordName=function(res){
+  if(!coordPlace||!res)return;
+  if(Math.abs(coordPlace.lat-res.lat)>1e-9||Math.abs(coordPlace.lng-res.lng)>1e-9)return; // stale reply for older coordinates
+  const nm=(res.name||'').trim();
+  if(!nm){ // no name found / offline: coordinates alone, nothing claimed
+    $('packCoordMsg').textContent=L('المركز الآن: ','Centre is now: ')+coordPlace.name+L(' — اختر النطاق (٢٥ أو ٥٠ أو ٥٠٠ كم) ثم نزّل الحزمة.',' — choose the range (25, 50 or 500 km), then download the pack.');
+    return;
+  }
+  coordPlace.name=coordNameLabel(nm,coordPlace.lat,coordPlace.lng);
+  const keep=$('packCenter').value;
+  fillPackCenters();$('packCenter').value=keep||'coords';
+  $('packCoordMsg').textContent=L('المركز الآن: ','Centre is now: ')+coordPlace.name+L(' — اختر النطاق (٢٥ أو ٥٠ أو ٥٠٠ كم) ثم نزّل الحزمة.',' — choose the range (25, 50 or 500 km), then download the pack.');
+  refreshPackEst();
+};
 $('btnPackCoord').onclick=doPackCoords;
 $('packCoordInp').addEventListener('keydown',e=>{if(e.key==='Enter')doPackCoords()});
 $('packCenter').addEventListener('change',refreshPackEst);

@@ -704,6 +704,45 @@ public class MainActivity extends Activity {
             }).start();
         }
 
+        /* 1.227 (Hilal's order): reverse-geocode typed coordinates so the
+           place name shows beside them as the pack centre. Online via
+           OpenStreetMap Nominatim, in the app language; on any failure an
+           empty name returns and the coordinates stand alone. */
+        @JavascriptInterface public void reversePlace(final double lat, final double lng, final String lang) {
+            new Thread(() -> {
+                String name = "";
+                try {
+                    String url = "https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=10&addressdetails=1"
+                            + "&accept-language=" + ("en".equals(lang) ? "en" : "ar")
+                            + "&lat=" + lat + "&lon=" + lng;
+                    String body = fetchText(url);
+                    if (body != null) {
+                        JSONObject r = new JSONObject(body);
+                        name = r.optString("name", "").trim();
+                        JSONObject addr = r.optJSONObject("address");
+                        if (addr != null) {
+                            if (name.isEmpty()) {
+                                String[] keys = { "city", "town", "village", "municipality",
+                                        "province", "county", "state", "country" };
+                                for (String k : keys) {
+                                    String v = addr.optString(k, "").trim();
+                                    if (!v.isEmpty()) { name = v; break; }
+                                }
+                            }
+                            String country = addr.optString("country", "").trim();
+                            if (!name.isEmpty() && !country.isEmpty() && !name.contains(country))
+                                name = name + "، " + country;
+                        }
+                    }
+                } catch (Exception ignored) { name = ""; }
+                try {
+                    JSONObject res = new JSONObject();
+                    res.put("lat", lat); res.put("lng", lng); res.put("name", name);
+                    pushJs("window.__onCoordName&&window.__onCoordName(" + res.toString() + ")");
+                } catch (Exception ignored) {}
+            }).start();
+        }
+
         @JavascriptInterface public String packInfo(double lat, double lng, int radiusKm) {
             try {
                 int vec = countTiles(lat, lng, radiusKm, true);
