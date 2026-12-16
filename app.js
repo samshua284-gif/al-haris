@@ -92,7 +92,7 @@ function applyStaticLang(){
    1.143, so the exact-match walker missed it at every version bump and
    the footer never translated. The walker skips #appFooter (above) and
    footerPaint owns its text in both languages. */
-const APP_VERSION='1.251';
+const APP_VERSION='1.252';
 function footerPaint(){const f=$('appFooter');if(f)f.textContent=L('الحارس ','The Guardian ')+APP_VERSION+L(' — مشروع مجاني لكل إنسان، في كل بلد.',' — a free project for every human, in every country.')}
 function localizeStyle(st){
   if(uiLang!=='en'||!st)return st;
@@ -1545,6 +1545,12 @@ function openMapAt(lat,lng,kind){
      Central fix: opening navigation to a place un-hides any saved
      place at those coordinates, so pin + ring show together. Signal
      targets (kind 'w') never touch places. */
+  /* 1.252 (Hilal's field report): switching between two places left
+     the pin standing at the FIRST place. Opening navigation to a new
+     place now hides the previous place target's pin (saved, not
+     deleted — returning to it un-hides it, 1.250). Re-opening the
+     same target hides nothing; signal targets never touch places. */
+  if(kind!=='w'&&navTarget&&navKind!=='w'&&(navTarget.lat!==lat||navTarget.lng!==lng))hidePlaceAt(navTarget.lat,navTarget.lng);
   if(kind!=='w')unhidePlaceAt(lat,lng);
   navTarget={lat:lat,lng:lng};navKind=kind||'place';
   if(!journeyPin||journeyPin.lat!==lat||journeyPin.lng!==lng)journeyPin=null;
@@ -1710,6 +1716,17 @@ function unhidePlaceAt(lat,lng){
   try{renderMapPlaces()}catch(_){}
   return true;
 }
+/* 1.252: the mirror of unhidePlaceAt — hide every saved place at these
+   coordinates (switching away from a place target). Saved, never
+   deleted; returning un-hides it. */
+function hidePlaceAt(lat,lng){
+  let changed=false;
+  (state.places||[]).forEach(p=>{if(!p.hidden&&p.lat===lat&&p.lng===lng){p.hidden=true;changed=true}});
+  if(!changed)return false;
+  GN&&GN.savePlaces(JSON.stringify(state.places||[]));
+  try{renderMapPlaces()}catch(_){}
+  return true;
+}
 /* 1.251 (Hilal's order): hiding the pin hides the yellow target ring
    with it — the ring never stays alone on the map. The ring is drawn
    by updateNav for the armed navTarget, so it is gated on the target
@@ -1867,6 +1884,12 @@ function updatePtr(){
   const ptr=document.getElementById('mePtr');if(!ptr)return;
   if(!navTarget||!myLoc||!mapObj){ptr.style.display='none';ptrSmooth=null;ptrKey='';ptrFrozen=false;return}
   ptr.style.display='block';
+  /* 1.252 (Hilal's addition): a hidden pin returns the pointer line to
+     its original colour — the glowing green alignment signal does not
+     stay after hiding, even inside the frozen arrival zone below
+     (which returns before the colour logic). The pointer itself stays,
+     only its colour resets; returning to the pin re-earns green. */
+  if(navTargetHidden()){ptrGreen=false;const hl=ptr.children&&ptr.children[0];if(hl)hl.className='mePtrLine'}
   const ploc=(typeof dispLoc!=='undefined'&&dispLoc)?dispLoc:myLoc;
   const tb=brg(ploc.lat,ploc.lng,navTarget.lat,navTarget.lng);
   // 1.170: glide the pointer's rotation — at 1 s fixes near a pin, raw
@@ -1933,7 +1956,8 @@ function updatePtr(){
   const line=ptr.children&&ptr.children[0];
   if(line){
     const eh=ptrHeading();
-    if(eh==null)ptrGreen=false;
+    if(navTargetHidden())ptrGreen=false; // 1.252: no green for a hidden pin
+    else if(eh==null)ptrGreen=false;
     else{const d=angDiff(eh,tb);if(!ptrGreen&&d<=18)ptrGreen=true;else if(ptrGreen&&d>=26)ptrGreen=false}
     line.className=ptrGreen?'mePtrLine on':'mePtrLine';
   }
@@ -2000,7 +2024,12 @@ function updateNav(){
     return;
   }
   const b=brg(myLoc.lat,myLoc.lng,navTarget.lat,navTarget.lng);
-  const nd=$('navDist');if(nd){const dd=hav(myLoc.lat,myLoc.lng,navTarget.lat,navTarget.lng);
+  /* 1.252 (Hilal's order): hiding the pin takes the distance numbers
+     (remaining / on the line) with it too — no measurement chip for a
+     hidden pin, exactly like the yellow ring (1.251). Returning
+     un-hides the place, so pin + ring + numbers come back together. */
+  const nd=$('navDist');if(nd&&navTargetHidden())nd.style.display='none';
+  else if(nd){const dd=hav(myLoc.lat,myLoc.lng,navTarget.lat,navTarget.lng);
     // 1.169 (Hilal's correction of 1.168): the arrival tag fired at the
     // 15 m zone and SWALLOWED the remaining-on-line number. The numbers
     // now never leave; "arrived" is a small green tag under them that
