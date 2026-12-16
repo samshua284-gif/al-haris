@@ -92,7 +92,7 @@ function applyStaticLang(){
    1.143, so the exact-match walker missed it at every version bump and
    the footer never translated. The walker skips #appFooter (above) and
    footerPaint owns its text in both languages. */
-const APP_VERSION='1.245';
+const APP_VERSION='1.246';
 function footerPaint(){const f=$('appFooter');if(f)f.textContent=L('الحارس ','The Guardian ')+APP_VERSION+L(' — مشروع مجاني لكل إنسان، في كل بلد.',' — a free project for every human, in every country.')}
 function localizeStyle(st){
   if(uiLang!=='en'||!st)return st;
@@ -1652,7 +1652,7 @@ function initMap(){
     try{
       mapObj=new maplibregl.Map({container:'mapView',style:localizeStyle(window.MAP_STYLE_ROADS),
         center:myLoc?[myLoc.lng,myLoc.lat]:[57.83,22.38],zoom:11,
-        attributionControl:{compact:true},minZoom:7,maxZoom:18});
+        attributionControl:false /* 1.246: no info button/text on the map (roads + satellite) at Hilal's order; source credit stays in the text below the map */,minZoom:7,maxZoom:18});
       mapObj.addControl(new maplibregl.NavigationControl({showCompass:false}));
       mapObj.on('load',()=>{mapStyleOk=true;renderMapPlaces();renderMapUser()});
       mapObj.on('style.load',()=>{updateNav();renderMapUser()});
