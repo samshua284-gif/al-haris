@@ -92,7 +92,7 @@ function applyStaticLang(){
    1.143, so the exact-match walker missed it at every version bump and
    the footer never translated. The walker skips #appFooter (above) and
    footerPaint owns its text in both languages. */
-const APP_VERSION='1.238';
+const APP_VERSION='1.240';
 function footerPaint(){const f=$('appFooter');if(f)f.textContent=L('الحارس ','The Guardian ')+APP_VERSION+L(' — مشروع مجاني لكل إنسان، في كل بلد.',' — a free project for every human, in every country.')}
 function localizeStyle(st){
   if(uiLang!=='en'||!st)return st;
@@ -129,11 +129,11 @@ const AUTO_PLACE_NAME_RE=/^(?:مكاني|My place) — (\d{2}:\d{2})$/;
 function placeSavedLabel(p){
   if(p&&isFinite(p.savedAt)&&p.savedAt>0){
     const d=new Date(p.savedAt),pad=n=>(''+n).padStart(2,'0');
-    return L('حُفظ ','Saved ')+'\u2066'+d.getFullYear()+'/'+pad(d.getMonth()+1)+'/'+pad(d.getDate())+' '+pad(d.getHours())+':'+pad(d.getMinutes())+'\u2069';
+    return '\u2066'+d.getFullYear()+'/'+pad(d.getMonth()+1)+'/'+pad(d.getDate())+' '+pad(d.getHours())+':'+pad(d.getMinutes())+'\u2069';
   }
   const t=p&&(p.savedTimeOnly||((p.name||'').match(AUTO_PLACE_NAME_RE)||[])[1]);
-  if(t)return L('وقت الحفظ ','Saved at ')+'\u2066'+t+'\u2069'+L(' — التاريخ غير مخزن',' — date not stored');
-  return L('تاريخ الحفظ غير مخزن','Save date not stored');
+  if(t)return '\u2066'+t+'\u2069'+L(' — التاريخ غير مخزن',' — date not stored');
+  return L('التاريخ غير مخزن','Date not stored');
 }
 function preservePlaceTime(p){
   if(!p||p.savedAt||p.savedTimeOnly)return;
@@ -141,10 +141,17 @@ function preservePlaceTime(p){
   if(m)p.savedTimeOnly=m[1];
 }
 function relocalizePlaceNames(){
+  /* 1.240 (Hilal's order): the auto name is «مكاني» ONLY — no time in
+     the name; the time lives once, fixed with the date, in the saved
+     line. Old auto names «مكاني — HH:MM» are migrated: HH:MM moves to
+     savedTimeOnly when no savedAt exists, name becomes plain. */
   const pl=state.places||[];let changed=false;
   pl.forEach(p=>{if(!p||typeof p.name!=='string')return;
     const m=p.name.match(AUTO_PLACE_NAME_RE);
-    if(m){const nn=L('مكاني — ','My place — ')+m[1];if(nn!==p.name){p.name=nn;changed=true}}});
+    if(m){if(!p.savedAt&&!p.savedTimeOnly)p.savedTimeOnly=m[1];
+      const nn=L('مكاني','My place');if(nn!==p.name){p.name=nn;changed=true}}
+    else if(p.name==='مكاني'||p.name==='My place'){
+      const nn=L('مكاني','My place');if(nn!==p.name){p.name=nn;changed=true}}});
   if(changed){GN&&GN.savePlaces(JSON.stringify(pl));state.places=pl}
   return changed;
 }
@@ -481,6 +488,7 @@ function refresh(){
     sig=J(GN.getSignal(),{});state=J(GN.getState(),{});
     const loc=J(GN.getLocation(),{});if(loc.lat)myLoc=loc;
     if(!setupFilled&&(state.name!==undefined||state.template!==undefined)){fillSetup();setupFilled=true}
+    try{relocalizePlaceNames()}catch(e){}
   }
   // 1.57: the "modern" tile shows the best modern reading — 4G, else 5G,
   // else 3G — and the camp line names the actual generation, so a phone
@@ -588,10 +596,7 @@ window.__onLoc=l=>{if(l&&l.lat){if(!fixSane(l))return;if(courseFix&&hav(courseFi
 /* ---------- actions ---------- */
 $('btnAddPlace').onclick=()=>{
   let nm=$('placeName').value.trim();
-  if(!nm){ // no name typed: auto-name by time, exactly like the map's quick pin (1.40)
-    const d=new Date();const pad=n=>(''+n).padStart(2,'0');
-    nm=L('مكاني — ','My place — ')+pad(d.getHours())+':'+pad(d.getMinutes());
-  }
+  if(!nm)nm=L('مكاني','My place'); // 1.240: name only, time fixed with date below
   if(!myLoc){alert(L('بانتظار إشارة GPS… جرّب قرب نافذة أو في الخارج','Waiting for a GPS signal… try near a window or outdoors'));return}
   const pl=state.places||[];pl.push({name:nm,lat:myLoc.lat,lng:myLoc.lng,savedAt:Date.now()});
   GN&&GN.savePlaces(JSON.stringify(pl));state.places=pl;$('placeName').value='';renderPlaces();
@@ -2078,7 +2083,7 @@ function packDisplayName(pk){
   else if(name==='مركز الخريطة'||name==='Map centre')base=L('مركز الخريطة','Map centre');
   else if(/^إحداثيات\s/.test(name)||/^Coordinates\s/.test(name))base=L('إحداثيات ','Coordinates ')+name.replace(/^(?:إحداثيات|Coordinates)\s+/,'');
   else if(/^آخر موقع معروف/.test(name)||/^Last known location/.test(name))base=L('آخر موقع معروف','Last known location');
-  else if(AUTO_PLACE_NAME_RE.test(name))base=L('مكاني — ','My place — ')+name.match(AUTO_PLACE_NAME_RE)[1];
+  else if(AUTO_PLACE_NAME_RE.test(name)||name==='مكاني'||name==='My place')base=L('مكاني','My place');
   else{
     base=name;
     // 1.234: a pack downloaded by place-name search shows its
@@ -2417,8 +2422,8 @@ $('btnFullMap').onclick=()=>{
 };
 $('btnPinHere').onclick=()=>{
   if(!myLoc){alert(L('بانتظار إشارة GPS…','Waiting for a GPS signal…'));return}
-  const d=new Date();const pad=n=>(''+n).padStart(2,'0');
-  const nm=L('مكاني — ','My place — ')+pad(d.getHours())+':'+pad(d.getMinutes());
+  const d=new Date();
+  const nm=L('مكاني','My place'); // 1.240: name only, no time in the name
   const pl=state.places||[];pl.push({name:nm,lat:myLoc.lat,lng:myLoc.lng,savedAt:d.getTime()});
   GN&&GN.savePlaces(JSON.stringify(pl));state.places=pl;
   renderPlaces();renderMapPlaces();
