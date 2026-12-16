@@ -92,7 +92,7 @@ function applyStaticLang(){
    1.143, so the exact-match walker missed it at every version bump and
    the footer never translated. The walker skips #appFooter (above) and
    footerPaint owns its text in both languages. */
-const APP_VERSION='1.263';
+const APP_VERSION='1.264';
 function footerPaint(){const f=$('appFooter');if(f)f.textContent=L('الحارس ','The Guardian ')+APP_VERSION+L(' — مشروع مجاني لكل إنسان، في كل بلد.',' — a free project for every human, in every country.')}
 function localizeStyle(st){
   if(uiLang!=='en'||!st)return st;
@@ -2006,6 +2006,24 @@ function ptrHeading(){
 let ptrGreen=false;
 let ptrChordHoldSince=0; // 1.258: lagging-chord green hold window start
 let ptrChordBlock=false; // 1.263: deviated course outlived the hold; front alone cannot re-earn until it aligns/stales
+let ptrGreenLine=null; // 1.264: line from where green was earned to the pin
+let ptrCrossBlock=0;   // 1.264: sign of the >=2 m lateral deviation that turned yellow
+/* 1.264 (Hilal's order): yellow kept appearing and vanishing while he
+   walked parallel — heading noise crossing the 15 deg loss band. His
+   rule now: the green arrow is FIXED while parallel and turns yellow
+   only at a real lateral deviation of 2 m from the pin line (the
+   straight line from where green was earned to the pin; walking
+   straight at the pin keeps cross-track ~0 wherever he earned it).
+   Signed cross-track in metres, same local projection as
+   lineRemaining; ploc is dispLoc, already glided against GPS wander. */
+function ptrCrossTrack(ploc){
+  if(!ptrGreenLine||!ploc)return null;
+  const R=6371000,rad=Math.PI/180,latO=ptrGreenLine.oLat*rad;
+  const dxT=(ptrGreenLine.tLng-ptrGreenLine.oLng)*rad*R*Math.cos(latO),dyT=(ptrGreenLine.tLat-ptrGreenLine.oLat)*rad*R;
+  const len=Math.hypot(dxT,dyT);if(len<1)return null;
+  const dxP=(ploc.lng-ptrGreenLine.oLng)*rad*R*Math.cos(latO),dyP=(ploc.lat-ptrGreenLine.oLat)*rad*R;
+  return (dxP*dyT-dyP*dxT)/len;
+}
 let ptrSmooth=null, ptrKey='', ptrFrozenKey='';
 let ptrFrozen=false;
 let ptrFrozenGeo=null; // 1.263: frozen arrow's geographic angle
@@ -2032,7 +2050,7 @@ function updatePtr(){
      target no longer resets the angle to snap onto it; the arrow
      glides from wherever it points to the new pin. Only the very
      first angle ever is seeded. */
-  if(key!==ptrKey){ptrKey=key;ptrFrozen=false;ptrFrozenKey='';ptrChordHoldSince=0;ptrChordBlock=false;ptrFrozenGeo=null;ptr._nearAlignSince=0}
+  if(key!==ptrKey){ptrKey=key;ptrFrozen=false;ptrFrozenKey='';ptrChordHoldSince=0;ptrChordBlock=false;ptrFrozenGeo=null;ptr._nearAlignSince=0;ptrGreenLine=null;ptrCrossBlock=0}
   // 1.223 (Hilal's field report, 2026-12-04): inside the arrival zone
   // the bearing is pure GPS wander — the range is a few metres and the
   // fixes wander by metres, so the raw angle flipped side to side and
@@ -2065,6 +2083,15 @@ function updatePtr(){
      the pin aim before freezing again. Aligned inside R: frozen
      exactly as before, green and stable together. */
   let nearLive=false;
+  /* 1.264 addition (Hilal's screenshot, remaining 11 m): inside the
+     <=12 m zone the freeze was absolute, so the arrow never reflected
+     back to the pin — passing or circling the pin at 11 m left it
+     pointing the old way. Now at <=12 m the arrow stays live whenever
+     its aim is >2 deg off the pin bearing and glides back onto the
+     pin (slow tau below against bearing wander, fast only for a real
+     reflection >45 deg); aligned within 2 deg it freezes as before. */
+  if(inR&&ddPtr<=12&&!navTargetHidden()&&ptrSmooth!=null&&
+     angDiff((tb-mapObj.getBearing()+360)%360,(ptrSmooth+360)%360)>2)nearLive=true;
   if(inR&&ddPtr>12&&!navTargetHidden()){
     const ehN=ptrHeading();
     if(ehN!=null){const dN=angDiff(ehN,tb);
@@ -2127,7 +2154,7 @@ function updatePtr(){
   if(ptrSmooth==null)ptrSmooth=raw;
   else{
     ptrErr=((raw-ptrSmooth+540)%360)-180;
-    let tau=ddPtr<25?0.35:(ddPtr<60?0.4:0.4);
+    let tau=ddPtr<=12?(Math.abs(ptrErr)>45?0.25:0.9):(ddPtr<25?0.35:0.4); // 1.264: <=12 m re-aim slow vs wander, fast reflection
     const still=!(gpsCourse!=null&&Date.now()-gpsCourseTs<8000);
     if(still)tau=Math.abs(ptrErr)>25?0.35:(Math.abs(ptrErr)>5?0.55:Math.max(tau,1.4));
     const f=1-Math.exp(-dtP/tau);
@@ -2185,12 +2212,38 @@ function updatePtr(){
   const line=ptr.children&&ptr.children[0];
   if(line){
     const eh=ptrHeading();
-    if(navTargetHidden()){ptrGreen=false;ptrChordHoldSince=0;ptrChordBlock=false} // 1.252: no green for a hidden pin
-    else if(eh==null){ptrGreen=false;ptrChordHoldSince=0;ptrChordBlock=false}
+    if(navTargetHidden()){ptrGreen=false;ptrChordHoldSince=0;ptrChordBlock=false;ptrGreenLine=null;ptrCrossBlock=0} // 1.252: no green for a hidden pin
+    else if(eh==null){ptrGreen=false;ptrChordHoldSince=0;ptrChordBlock=false;ptrGreenLine=null;ptrCrossBlock=0}
     else{const d=angDiff(eh,tb);const ph=phoneHeading();
       const dPh=ph!=null?angDiff(ph,tb):null;
       const courseFresh=gpsCourse!=null&&Date.now()-gpsCourseTs<2500;
       const dCourse=courseFresh?angDiff(gpsCourse,tb):null;
+      /* 1.264 (Hilal's order): green, once earned parallel, is FIXED —
+         heading noise while parallel no longer flashes yellow. It is
+         lost only at a real lateral deviation of 2 m from the pin
+         line (ptrCrossTrack), or walking plainly away from the pin
+         (>=90 deg, never heading noise). After a 2 m yellow, green
+         re-earns only when he steers back toward the line, returns
+         within 1 m of it, or re-aims straight at the pin (<=3 deg) —
+         so continuing the same shallow deviation cannot reset the
+         line every 2 m and stay green. */
+      const signedErr=((eh-tb+540)%360)-180;
+      if(ptrGreen){
+        if(!ptrGreenLine)ptrGreenLine={oLat:ploc.lat,oLng:ploc.lng,tLat:navTarget.lat,tLng:navTarget.lng};
+        const perp=ptrCrossTrack(ploc);
+        /* Straight at the pin (<=3 deg): re-anchor the line here, so
+           dispLoc converging from a wandered fix cannot itself read
+           as a 2 m deviation. A shallow real deviation (>3 deg) is
+           never re-anchored, so its lateral metres still accumulate. */
+        if(d<=3&&(perp==null||Math.abs(perp)<2))
+          ptrGreenLine={oLat:ploc.lat,oLng:ploc.lng,tLat:navTarget.lat,tLng:navTarget.lng};
+        if(d>=90){ptrGreen=false;ptrGreenLine=null;ptrCrossBlock=0;ptrChordHoldSince=0}
+        else if(perp!=null&&Math.abs(perp)>=2){ptrGreen=false;ptrCrossBlock=perp>0?1:-1;ptrChordHoldSince=0}
+      }else if(ptrCrossBlock&&ptrGreenLine){
+        const perp=ptrCrossTrack(ploc);
+        if(perp==null||Math.abs(perp)<1||d<=3||(Math.abs(signedErr)>=2&&Math.sign(signedErr)!==ptrCrossBlock&&d<=10)){
+          ptrCrossBlock=0;ptrGreenLine=null}
+      }
       /* 1.263 (Hilal's field report, screenshot: remaining 1.30 km,
          arrow up and pin up — visibly parallel — yet the line stayed
          yellow, «والله تعبت»). Two causes: (a) ptrHeading lets a fresh
@@ -2208,17 +2261,13 @@ function updatePtr(){
          walk and yellow returns, and the front alone cannot re-earn
          until that course aligns or goes stale. */
       if(!courseFresh||dCourse<=10){ptrChordBlock=false;if(dCourse!=null&&dCourse<=10)ptrChordHoldSince=0}
-      if(!ptrGreen&&!ptrChordBlock&&(d<=10||(dPh!=null&&dPh<=10))){
+      /* 1.264: earning unchanged (either witness parallel within
+         10 deg); the heading-based loss above is gone — only the
+         2 m lateral deviation (or walking away) turns yellow. */
+      if(!ptrGreen&&!ptrCrossBlock&&!ptrChordBlock&&(d<=10||(dPh!=null&&dPh<=10))){
         ptrGreen=true;
-        if(courseFresh&&dCourse>=15&&!ptrChordHoldSince)ptrChordHoldSince=Date.now()}
-      else if(ptrGreen&&d>=15){const nowC=Date.now();
-        if(dPh!=null&&dPh<15&&courseFresh&&dCourse>=15&&(!ptrChordHoldSince||nowC-ptrChordHoldSince<8000)){
-          if(!ptrChordHoldSince)ptrChordHoldSince=nowC}
-        else{ptrGreen=false;
-          if(courseFresh&&dCourse>=15&&dPh!=null&&dPh<15)ptrChordBlock=true;
-          ptrChordHoldSince=0}}
-      if(ptrGreen&&courseFresh&&dCourse>=15&&dPh!=null&&dPh<15&&ptrChordHoldSince&&Date.now()-ptrChordHoldSince>=8000){
-        ptrGreen=false;ptrChordBlock=true;ptrChordHoldSince=0}}
+        ptrGreenLine={oLat:ploc.lat,oLng:ploc.lng,tLat:navTarget.lat,tLng:navTarget.lng};
+        if(courseFresh&&dCourse>=15&&!ptrChordHoldSince)ptrChordHoldSince=Date.now()}}
     line.className=ptrGreen?'mePtrLine on':'mePtrLine';
   }
 }
