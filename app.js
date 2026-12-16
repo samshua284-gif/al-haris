@@ -92,7 +92,7 @@ function applyStaticLang(){
    1.143, so the exact-match walker missed it at every version bump and
    the footer never translated. The walker skips #appFooter (above) and
    footerPaint owns its text in both languages. */
-const APP_VERSION='1.257';
+const APP_VERSION='1.258';
 function footerPaint(){const f=$('appFooter');if(f)f.textContent=L('الحارس ','The Guardian ')+APP_VERSION+L(' — مشروع مجاني لكل إنسان، في كل بلد.',' — a free project for every human, in every country.')}
 function localizeStyle(st){
   if(uiLang!=='en'||!st)return st;
@@ -1957,6 +1957,7 @@ function ptrHeading(){
   return phoneHeading();
 }
 let ptrGreen=false;
+let ptrChordHoldSince=0; // 1.258: lagging-chord green hold window start
 let ptrSmooth=null, ptrKey='', ptrFrozenKey='';
 let ptrFrozen=false;
 function updatePtr(){
@@ -1982,7 +1983,7 @@ function updatePtr(){
      target no longer resets the angle to snap onto it; the arrow
      glides from wherever it points to the new pin. Only the very
      first angle ever is seeded. */
-  if(key!==ptrKey){ptrKey=key;ptrFrozen=false;ptrFrozenKey=''}
+  if(key!==ptrKey){ptrKey=key;ptrFrozen=false;ptrFrozenKey='';ptrChordHoldSince=0}
   // 1.223 (Hilal's field report, 2026-12-04): inside the arrival zone
   // the bearing is pure GPS wander — the range is a few metres and the
   // fixes wander by metres, so the raw angle flipped side to side and
@@ -2048,12 +2049,38 @@ function updatePtr(){
   // he drew it. 1.254 (his order: faster both ways): band narrowed
   // 18/26 -> 21/25 deg, so green arrives sooner when he aligns and
   // yellow sooner when he deviates, still flicker-free.
+  // 1.258 (Hilal's field report: everything good, but returning from a
+  // LEFT deviation the arrow turned green, then yellow for a second,
+  // then green; right deviation and return had no problem). Proven in
+  // simulation: on the return his phone front aligns while the GPS
+  // course is stale (>2.5 s), so the front earns green; then the next
+  // course lands fresh, but it is a chord over the last >=6 m — which
+  // still includes the left-deviated segment — so ptrHeading switches
+  // to that lagging chord (>=25 deg off) and flips yellow until the
+  // course expires or the next chord lands aligned. The chord says
+  // where he WAS heading, not where his front points now. So a
+  // deviated course no longer turns the line yellow while his phone
+  // front itself is not deviated from the pin (<25 deg): green holds
+  // through the lagging chord. A real deviation turns his front too
+  // (>=25 deg), so yellow still arrives at once, both ways; the right
+  // return, already clean, is unchanged. Guard is symmetric — the
+  // same lagging chord can land on a right return by timing alone.
+  // The hold is capped at 8 s from the first lagging chord and resets
+  // when a fresh aligned course lands, so walking genuinely deviated
+  // with the front held at the pin still turns yellow, just after the
+  // lagging-chord window instead of inside it.
   const line=ptr.children&&ptr.children[0];
   if(line){
     const eh=ptrHeading();
-    if(navTargetHidden())ptrGreen=false; // 1.252: no green for a hidden pin
-    else if(eh==null)ptrGreen=false;
-    else{const d=angDiff(eh,tb);if(!ptrGreen&&d<=21)ptrGreen=true;else if(ptrGreen&&d>=25)ptrGreen=false}
+    if(navTargetHidden()){ptrGreen=false;ptrChordHoldSince=0} // 1.252: no green for a hidden pin
+    else if(eh==null){ptrGreen=false;ptrChordHoldSince=0}
+    else{const d=angDiff(eh,tb);
+      if(!ptrGreen&&d<=21)ptrGreen=true;
+      else if(ptrGreen&&d>=25){const ph=phoneHeading();const nowC=Date.now();
+        if(ph!=null&&angDiff(ph,tb)<25&&(!ptrChordHoldSince||nowC-ptrChordHoldSince<8000)){
+          if(!ptrChordHoldSince)ptrChordHoldSince=nowC}
+        else{ptrGreen=false;ptrChordHoldSince=0}}
+      if(ptrGreen&&d<=21&&gpsCourse!=null&&Date.now()-gpsCourseTs<2500)ptrChordHoldSince=0}
     line.className=ptrGreen?'mePtrLine on':'mePtrLine';
   }
 }
