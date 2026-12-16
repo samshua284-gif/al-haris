@@ -92,7 +92,7 @@ function applyStaticLang(){
    1.143, so the exact-match walker missed it at every version bump and
    the footer never translated. The walker skips #appFooter (above) and
    footerPaint owns its text in both languages. */
-const APP_VERSION='1.271';
+const APP_VERSION='1.272';
 function footerPaint(){const f=$('appFooter');if(f)f.textContent=L('الحارس ','The Guardian ')+APP_VERSION+L(' — مشروع مجاني لكل إنسان، في كل بلد.',' — a free project for every human, in every country.')}
 function localizeStyle(st){
   if(uiLang!=='en'||!st)return st;
@@ -2164,7 +2164,7 @@ function updatePtr(){
      stay after hiding, even inside the frozen arrival zone below
      (which returns before the colour logic). The pointer itself stays,
      only its colour resets; returning to the pin re-earns green. */
-  if(navTargetHidden()){ptrGreen=false;ptr._devVec=null;ptrGreenLine=null;ptrPerpAbs=null;const hl=ptr.children&&ptr.children[0];if(hl)hl.className='mePtrLine'}
+  if(navTargetHidden()){ptrGreen=false;ptr._devVec=null;ptrGreenLine=null;ptrPerpAbs=null;ptr._beyond2=false;const hl=ptr.children&&ptr.children[0];if(hl)hl.className='mePtrLine'}
   const ploc=(typeof dispLoc!=='undefined'&&dispLoc)?dispLoc:myLoc;
   const tb=brg(ploc.lat,ploc.lng,navTarget.lat,navTarget.lng);
   /* 1.265 (Hilal: after deviating the arrow takes time to turn
@@ -2194,7 +2194,7 @@ function updatePtr(){
      target no longer resets the angle to snap onto it; the arrow
      glides from wherever it points to the new pin. Only the very
      first angle ever is seeded. */
-  if(key!==ptrKey){ptrKey=key;ptrFrozen=false;ptrFrozenKey='';ptrFrozenGeo=null;ptr._nearAlignSince=0;ptrGreen=false;ptr._devVec=null;ptrGreenLine=null;ptrPerpAbs=null}
+  if(key!==ptrKey){ptrKey=key;ptrFrozen=false;ptrFrozenKey='';ptrFrozenGeo=null;ptr._nearAlignSince=0;ptrGreen=false;ptr._devVec=null;ptrGreenLine=null;ptrPerpAbs=null;ptr._beyond2=false}
   // 1.223 (Hilal's field report, 2026-12-04): inside the arrival zone
   // the bearing is pure GPS wander — the range is a few metres and the
   // fixes wander by metres, so the raw angle flipped side to side and
@@ -2261,26 +2261,45 @@ function updatePtr(){
         Beyond 2 m the one deviation number judges again. */
      const perp=ptrCrossTrack(ploc);
      ptrPerpAbs=perp!=null?Math.abs(perp):null;
-     /* Returning straight at the pin from beyond 2 m: perp shrinks
-        steadily — that is closing, not deviating, so green may
-        re-earn while it shrinks; a continuing deviation grows it. */
-     if(!ptr._perpHist)ptr._perpHist=[];
-     if(ptrPerpAbs!=null&&(!ptr._perpHist.length||nowT-ptr._perpHist[ptr._perpHist.length-1].ts>=1000)){
-       ptr._perpHist.push({ts:nowT,p:ptrPerpAbs});
-       while(ptr._perpHist.length>2&&nowT-ptr._perpHist[0].ts>6000)ptr._perpHist.shift();}
-     const perpOld=ptr._perpHist.find(h=>nowT-h.ts>=2500);
-     const perpShrinking=!!(perpOld&&ptrPerpAbs!=null&&ptrPerpAbs<perpOld.p-0.3);
      /* Hilal completed it literally: «ما بعد ٢ متر تدور الخريطة
         والسهم يتحول أصفر» — beyond 2 m the map rotates and the
         arrow turns yellow. So while walking: perp<=2 frozen green
         + frozen map (above); perp>2 yellow at once and the map is
         released to rotate with him (applyHeadingUp), until he is
-        straight at the pin again (dev<=6, perp shrinking) or back
-        within 2 m, when green re-earns and the line re-anchors. */
-     if(moving&&ptrGreen&&ptrPerpAbs!=null&&ptrPerpAbs<=2&&devSm<60){/* frozen green */}
-     else if(moving&&ptrPerpAbs!=null&&ptrPerpAbs>2&&devSm>6&&!perpShrinking){ptrGreen=false}
-     else if(devSm<=12){if(!ptrGreen||!ptrGreenLine||(devSm<=5&&ptrPerpAbs!=null&&ptrPerpAbs<1))
+        back within 2 m.
+        1.272 Hilal completed the return literally (22:10): «وعند
+        الرجوع في محيط مترين يتحول السهم من اصفر الى اخضر» — on
+        returning within the 2 m perimeter the arrow turns yellow
+        to green. Two gaps closed: (a) a diagonal return (deviation
+        still >=17) crossed back inside 2 m still yellow, because
+        frozen green required green already; the crossing itself
+        (was beyond, now inside, walking, not plainly away) now
+        turns green at entry and the map holds again on the same
+        rule. The line is NOT re-anchored at entry, so leaving the
+        corridor on either side is beyond 2 m again: yellow, map
+        rotates. (b) while still beyond 2 m, green could re-earn
+        at dev<=12 — during the turn back the smoothed deviation
+        dips through 12 while he is metres outside, and a parallel
+        offset walk re-anchored the line and borrowed green without
+        ever returning. Beyond 2 m now stays yellow until the
+        return inside 2 m — his rule with no exception: even
+        walking straight at the pin from beyond the corridor, the
+        arrow is yellow while beyond and turns green on the return
+        inside 2 m (the corridor is the judge while walking). */
+     const returned2=moving&&ptr._beyond2&&ptrPerpAbs!=null&&ptrPerpAbs<=2&&devSm<60;
+     if(ptrPerpAbs!=null)ptr._beyond2=ptrPerpAbs>2;
+     if(returned2){ptrGreen=true}
+     else if(moving&&ptrGreen&&ptrPerpAbs!=null&&ptrPerpAbs<=2&&devSm<60){/* frozen green */}
+     /* Beyond 2 m yellow — with state hysteresis for GPS wander:
+        green already held is lost beyond 2 m only on a real
+        deviation (dev>6), so a straight walk in poor accuracy
+        whose displayed perp wanders past 2 m does not flicker
+        yellow; but yellow beyond 2 m never re-earns there —
+        only the return inside 2 m turns it green. */
+     else if(moving&&ptrPerpAbs!=null&&ptrPerpAbs>2&&(!ptrGreen||devSm>6)){ptrGreen=false}
+     else if(devSm<=12){if(!ptrGreen||!ptrGreenLine||(devSm<=5&&ptrPerpAbs!=null&&ptrPerpAbs<1)){
        ptrGreenLine={oLat:ploc.lat,oLng:ploc.lng,tLat:navTarget.lat,tLng:navTarget.lng};
+       ptrPerpAbs=0;ptr._beyond2=false}
        ptrGreen=true}
      else if(devSm>=17){ptrGreen=false}
    }
