@@ -92,7 +92,7 @@ function applyStaticLang(){
    1.143, so the exact-match walker missed it at every version bump and
    the footer never translated. The walker skips #appFooter (above) and
    footerPaint owns its text in both languages. */
-const APP_VERSION='1.234';
+const APP_VERSION='1.235';
 function footerPaint(){const f=$('appFooter');if(f)f.textContent=L('الحارس ','The Guardian ')+APP_VERSION+L(' — مشروع مجاني لكل إنسان، في كل بلد.',' — a free project for every human, in every country.')}
 function localizeStyle(st){
   if(uiLang!=='en'||!st)return st;
@@ -211,6 +211,16 @@ function chipDist(m){return m<1000?Math.round(m/5)*5+L(' م',' m'):(m<10000?(m/1
    decimal degrees at 6dp, "lat, lng" (WhatsApp / any maps app).
    Formats the STORED values; nothing is re-measured. */
 function fmtCoords(lat,lng){return Number(lat).toFixed(6)+', '+Number(lng).toFixed(6)}
+/* 1.235 (Hilal's report): copied pack coordinates looked reversed
+   against the pack list. The stored/copied order was always
+   "lat, lng", but inside Arabic (RTL) text the two number groups
+   render right-to-left, so the pair READ as "lng, lat" — and the
+   list showed 5 decimals while the copy carried 6. Display now
+   wraps the pair in a left-to-right isolate (U+2066..U+2069) at
+   the same 6 decimals as the copy, so what he reads is exactly
+   what he copies: latitude first, then longitude. The clipboard
+   text itself stays plain "lat, lng" for pasting anywhere. */
+function fmtCoordsDisp(lat,lng){return '\u2066'+fmtCoords(lat,lng)+'\u2069'}
 /* 1.217: the toast helper the repo-link copy (1.144) already calls —
    it was never defined, so that feedback silently threw. Defined
    once here: a single pill that shows, then fades. The element is
@@ -421,7 +431,7 @@ function renderSos(){
       $('sosArmInfo').textContent=L('سُلّحت ','Armed at ')+new Date(state.armedAt||Date.now()).toLocaleTimeString()+' — '+(sig.service?L('توجد إشارة الآن، القوس يُطلِق…','There is signal now — the bow is loosing…'):L('لا إشارة الآن؛ ستنطلق عند أول إشارة.','No signal now; it will launch at the first signal.'))+errSuffix;
     }
   }
-  $('idCard').innerHTML='<b>'+(state.name||'—')+'</b><br>'+(myLoc?(L('آخر موقع معروف: ','Last known location: ')+myLoc.lat.toFixed(5)+' , '+myLoc.lng.toFixed(5)):L('الموقع: بانتظار GPS','Location: waiting for GPS'))+'<br><span class="dim">'+L('للمنقذين: هذا هاتف صاحبه؛ أرقام الاستغاثة محفوظة في التطبيق.',"For rescuers: this is the owner's phone; the SOS numbers are saved in the app.")+'</span>';
+  $('idCard').innerHTML='<b>'+(state.name||'—')+'</b><br>'+(myLoc?(L('آخر موقع معروف: ','Last known location: ')+fmtCoordsDisp(myLoc.lat,myLoc.lng)):L('الموقع: بانتظار GPS','Location: waiting for GPS'))+'<br><span class="dim">'+L('للمنقذين: هذا هاتف صاحبه؛ أرقام الاستغاثة محفوظة في التطبيق.',"For rescuers: this is the owner's phone; the SOS numbers are saved in the app.")+'</span>';
 }
 
 /* ---------- signals ---------- */
@@ -1976,13 +1986,13 @@ let coordPlace=null; // 1.226: centre typed as coordinates (any place in the wor
 let packSearchMsgKind='',packCoordMsgKind='',packCoordMsgArg='',lastSearchQuery='';
 function coordDisplayName(){
   if(!coordPlace)return '';
-  const coords=coordPlace.lat.toFixed(5)+', '+coordPlace.lng.toFixed(5);
+  const coords=fmtCoordsDisp(coordPlace.lat,coordPlace.lng);
   return (coordPlace.placeName&&coordPlace.nameLang===uiLang)?coordPlace.placeName+' ('+coords+')':L('إحداثيات ','Coordinates ')+coords;
 }
 function searchedDisplayName(){
   if(!searchedPlace)return '';
   if(searchedPlace.name&&searchedPlace.nameLang===uiLang)return searchedPlace.name;
-  return L('إحداثيات ','Coordinates ')+searchedPlace.lat.toFixed(5)+', '+searchedPlace.lng.toFixed(5);
+  return L('إحداثيات ','Coordinates ')+fmtCoordsDisp(searchedPlace.lat,searchedPlace.lng);
 }
 /* 1.231 (Hilal's report): downloaded-pack names are stored as ready-made
    text in the language of download day, so the packs list stayed Arabic
@@ -2003,7 +2013,7 @@ function packNameKey(lat,lng,lang){return lat.toFixed(5)+','+lng.toFixed(5)+'|'+
    shown exactly as he wrote it in either app language. Stored pack
    data itself is untouched, so update/delete identity never changes. */
 function packStructuralBase(name){
-  let n=(name||'').replace(/\s*\(\d+\s*(?:كم|km)\)\s*$/,'').replace(/\s*\((-?[\d.]+),\s*(-?[\d.]+)\)\s*$/,'');
+  let n=(name||'').replace(/\s*\(\d+\s*(?:كم|km)\)\s*$/,'').replace(/\s*\(\u2066?(-?[\d.]+),\s*(-?[\d.]+)\u2069?\)\s*$/,'');
   return (n==='موقعي الحالي'||n==='My current location'||n==='مركز الخريطة'||n==='Map centre')?n:'';
 }
 function packRenameable(pk){return !!packStructuralBase(pk&&pk.name)}
@@ -2023,8 +2033,8 @@ function packDisplayName(pk){
   const custom=packCustomName(pk); // 1.234: his own name, as written, both languages
   if(custom)return custom+(radius?' ('+radius+L(' كم',' km')+')':'');
   let coordsSuffix='';
-  const cm=name.match(/\s*\((-?[\d.]+),\s*(-?[\d.]+)\)\s*$/);
-  if(cm){coordsSuffix=' ('+cm[1]+', '+cm[2]+')';name=name.slice(0,cm.index)}
+  const cm=name.match(/\s*\(\u2066?(-?[\d.]+),\s*(-?[\d.]+)\u2069?\)\s*$/);
+  if(cm){coordsSuffix=' ('+((pk&&isFinite(pk.lat)&&isFinite(pk.lng))?fmtCoordsDisp(pk.lat,pk.lng):'\u2066'+cm[1]+', '+cm[2]+'\u2069')+')';name=name.slice(0,cm.index)}
   let base;
   if(name==='موقعي الحالي'||name==='My current location')base=L('موقعي الحالي','My current location');
   else if(name==='مركز الخريطة'||name==='Map centre')base=L('مركز الخريطة','Map centre');
@@ -2035,7 +2045,7 @@ function packDisplayName(pk){
     base=name;
     // 1.234: a pack downloaded by place-name search shows its
     // coordinates too, like a pack downloaded by coordinates.
-    if(!coordsSuffix&&pk&&isFinite(pk.lat)&&isFinite(pk.lng))coordsSuffix=' ('+Number(pk.lat).toFixed(5)+', '+Number(pk.lng).toFixed(5)+')';
+    if(!coordsSuffix&&pk&&isFinite(pk.lat)&&isFinite(pk.lng))coordsSuffix=' ('+fmtCoordsDisp(pk.lat,pk.lng)+')';
     const storedLang=/[\u0600-\u06FF]/.test(name)?'ar':'en';
     if(pk&&isFinite(pk.lat)&&isFinite(pk.lng)&&storedLang!==uiLang){
       const key=packNameKey(pk.lat,pk.lng,uiLang);
@@ -2224,7 +2234,7 @@ function renderPacks(){
     }else if(isFinite(pk.lat)&&isFinite(pk.lng)){ // 1.234: copy coords (search + coordinates packs)
       const cpy=document.createElement('button');cpy.className='btn small packBtn';cpy.textContent=L('نسخ','Copy');
       cpy.title=L('نسخ الإحداثيات','Copy coordinates');
-      cpy.onclick=()=>{if(GN&&GN.copyText)GN.copyText(fmtCoords(pk.lat,pk.lng));toast(L('نُسخت الإحداثيات: ','Coordinates copied: ')+fmtCoords(pk.lat,pk.lng))};
+      cpy.onclick=()=>{if(GN&&GN.copyText)GN.copyText(fmtCoords(pk.lat,pk.lng));toast(L('نُسخت الإحداثيات: ','Coordinates copied: ')+fmtCoordsDisp(pk.lat,pk.lng))};
       row.appendChild(cpy);
     }
     list.appendChild(row);
@@ -2424,6 +2434,7 @@ function parseCoords(raw){
   let s=(''+(raw||'')).trim();
   if(!s)return{err:'empty'};
   s=s.replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[۰-۹]/g,d=>'۰۱۲۳۴۵۶۷۸۹'.indexOf(d));
+  s=s.replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g,'');
   s=s.replace(/٫/g,'.').replace(/،/g,',').replace(/^geo:/i,'').split(/[?;]/)[0];
   const kv=s.match(/lat(?:itude)?\s*[:=]?\s*(-?[\d.]+)[^\d-]+l(?:on|ng)(?:gitude)?\s*[:=]?\s*(-?[\d.]+)/i);
   if(kv)return checkCoords(parseFloat(kv[1]),parseFloat(kv[2]));
@@ -2471,7 +2482,7 @@ function doPackCoords(){
   if(GN&&GN.reversePlace)GN.reversePlace(r.lat,r.lng,uiLang==='en'?'en':'ar');
 }
 function coordNameLabel(placeName,lat,lng){
-  const coords=lat.toFixed(5)+', '+lng.toFixed(5);
+  const coords=fmtCoordsDisp(lat,lng);
   return placeName?placeName+' ('+coords+')':L('إحداثيات ','Coordinates ')+coords;
 }
 window.__onCoordName=function(res){
