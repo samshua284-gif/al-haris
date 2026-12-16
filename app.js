@@ -92,7 +92,7 @@ function applyStaticLang(){
    1.143, so the exact-match walker missed it at every version bump and
    the footer never translated. The walker skips #appFooter (above) and
    footerPaint owns its text in both languages. */
-const APP_VERSION='1.228';
+const APP_VERSION='1.229';
 function footerPaint(){const f=$('appFooter');if(f)f.textContent=L('الحارس ','The Guardian ')+APP_VERSION+L(' — مشروع مجاني لكل إنسان، في كل بلد.',' — a free project for every human, in every country.')}
 function localizeStyle(st){
   if(uiLang!=='en'||!st)return st;
@@ -155,6 +155,11 @@ function setLang(l){
   try{footerPaint()}catch(e){}
   try{renderLocStatus()}catch(e){}
   try{fillPackCenters();refreshPackEst()}catch(e){}
+  // 1.229 (Hilal's report): search/coords/name/delete texts are dynamic
+  // state, not static nodes — repaint their messages in the new language
+  // and re-fetch place names in it (interim display is coordinates only,
+  // never the previous language's name).
+  try{relocalizePackFeature()}catch(e){}
   if(typeof mapObj!=='undefined'&&mapObj)try{refreshMapStyle()}catch(e){}
 }
 
@@ -1962,10 +1967,66 @@ function renderJourney(){
 }
 let searchedPlace=null; // 1.225: place found by name search (worldwide geocoding)
 let coordPlace=null; // 1.226: centre typed as coordinates (any place in the world)
+/* 1.229 (Hilal's report): names/messages of the search/coords features
+   were cached as ready-made Arabic text, so switching to English left
+   them Arabic. They are now state (placeName + the language it was
+   fetched in, message kinds) repainted through L() on every switch;
+   a name fetched in the other language is never shown — coordinates
+   stand alone until the re-fetch in the current language returns. */
+let packSearchMsgKind='',packCoordMsgKind='',packCoordMsgArg='',lastSearchQuery='';
+function coordDisplayName(){
+  if(!coordPlace)return '';
+  const coords=coordPlace.lat.toFixed(5)+', '+coordPlace.lng.toFixed(5);
+  return (coordPlace.placeName&&coordPlace.nameLang===uiLang)?coordPlace.placeName+' ('+coords+')':L('إحداثيات ','Coordinates ')+coords;
+}
+function searchedDisplayName(){
+  if(!searchedPlace)return '';
+  if(searchedPlace.name&&searchedPlace.nameLang===uiLang)return searchedPlace.name;
+  return L('إحداثيات ','Coordinates ')+searchedPlace.lat.toFixed(5)+', '+searchedPlace.lng.toFixed(5);
+}
+function centreMsgText(name){
+  return L('المركز الآن: ','Centre is now: ')+name+L(' — اختر النطاق (٢٥ أو ٥٠ أو ٥٠٠ كم) ثم نزّل الحزمة.',' — choose the range (25, 50 or 500 km), then download the pack.');
+}
+function paintPackSearchMsg(){
+  const el=$('packSearchMsg');if(!el)return;
+  el.textContent=
+    packSearchMsgKind==='empty'?L('اكتب اسم الموقع أولًا.','Write the place name first.'):
+    packSearchMsgKind==='unavailable'?L('البحث غير متاح في هذه النسخة.','Search is not available in this build.'):
+    packSearchMsgKind==='searching'?L('جارٍ البحث… (يحتاج إنترنت)','Searching… (needs internet)'):
+    packSearchMsgKind==='notfound'?L('لم يُعثر على الموقع — تأكد من الاسم والاتصال بالإنترنت ثم أعد المحاولة.','Place not found — check the name and your internet connection, then try again.'):
+    packSearchMsgKind==='choose'?L('اختر الموقع ليكون مركز الحزمة:','Choose the place as the pack centre:'):
+    packSearchMsgKind==='centre'&&searchedPlace?centreMsgText(searchedDisplayName()):'';
+}
+function paintPackCoordMsg(){
+  const el=$('packCoordMsg');if(!el)return;
+  const err=packCoordMsgArg;
+  el.textContent=
+    packCoordMsgKind==='error'?(
+      err==='empty'?L('أدخل الإحداثيات أولًا، مثال: 22.9333, 57.5333','Enter the coordinates first, e.g. 22.9333, 57.5333'):
+      err==='swapped'?L('يبدو أن الرقمين معكوسان: خط العرض أولًا (بين ‎-90 و90) ثم خط الطول. صحّحهما وأعد المحاولة.','The two numbers look swapped: latitude first (between -90 and 90), then longitude. Fix them and try again.'):
+      err==='lat'?L('خط العرض غير صحيح: يجب أن يكون بين ‎-90 و90.','Latitude is not valid: it must be between -90 and 90.'):
+      err==='lng'?L('خط الطول غير صحيح: يجب أن يكون بين ‎-180 و180.','Longitude is not valid: it must be between -180 and 180.'):
+      L('لم أفهم الإحداثيات. اكتبها هكذا: خط العرض، خط الطول — مثال: 22.9333, 57.5333','I could not read those coordinates. Write them as latitude, longitude — e.g. 22.9333, 57.5333')):
+    packCoordMsgKind==='centre'&&coordPlace?centreMsgText(coordDisplayName())+(packCoordMsgArg==='fetching'?L(' جارٍ جلب اسم الموقع…',' Fetching the place name…'):''):
+    packCoordMsgKind==='deleted'?L('حُذفت الإحداثيات من قائمة المركز. الحزمة المنزّلة باقية باسم موقعها وموقعه كما هي.','Coordinates deleted from the centre list. The downloaded pack remains with its place name and location, untouched.')+(packCoordMsgArg==='wasChosen'?L(' المركز الآن: موقعي الحالي.',' Centre is now: My current location.'):''):'';
+}
+function relocalizePackFeature(){
+  paintPackSearchMsg();paintPackCoordMsg();
+  if(coordPlace&&coordPlace.nameLang!==uiLang&&GN&&GN.reversePlace){
+    if(packCoordMsgKind==='centre')packCoordMsgArg='fetching';
+    paintPackCoordMsg();
+    GN.reversePlace(coordPlace.lat,coordPlace.lng,uiLang==='en'?'en':'ar');
+  }
+  if(lastSearchQuery&&GN&&GN.searchPlace&&(searchedPlace||packSearchMsgKind==='choose'||packSearchMsgKind==='notfound')){
+    // re-run the same search in the new language: result buttons and the
+    // chosen place's name return in it; the centre selection is kept.
+    GN.searchPlace(lastSearchQuery,uiLang==='en'?'en':'ar');
+  }
+}
 function packCenterCoords(){
   const v=$('packCenter').value;
-  if(v==='coords'&&coordPlace)return coordPlace;
-  if(v==='search'&&searchedPlace)return searchedPlace;
+  if(v==='coords'&&coordPlace)return{lat:coordPlace.lat,lng:coordPlace.lng,name:coordDisplayName()};
+  if(v==='search'&&searchedPlace)return{lat:searchedPlace.lat,lng:searchedPlace.lng,name:searchedDisplayName()};
   if(v==='center'&&mapObj){const c=mapObj.getCenter();return{lat:c.lat,lng:c.lng,name:L('مركز الخريطة','Map centre')}}
   if(v&&v[0]==='p'){const p=(state.places||[])[+v.slice(1)];if(p)return{lat:p.lat,lng:p.lng,name:p.name}}
   if(myLoc)return{lat:myLoc.lat,lng:myLoc.lng,name:fixAgeMs()<180000?L('موقعي الحالي','My current location'):L('آخر موقع معروف (','Last known location (')+fmtAge(fixAgeMs())+')'};
@@ -1976,8 +2037,8 @@ function fillPackCenters(){
   sel.innerHTML='';
   const o1=document.createElement('option');o1.value='loc';o1.textContent=L('موقعي الحالي','My current location');sel.appendChild(o1);
   const o2=document.createElement('option');o2.value='center';o2.textContent=L('مركز الخريطة الحالي','Current map centre');sel.appendChild(o2);
-  if(searchedPlace){const o3=document.createElement('option');o3.value='search';o3.textContent='🔎 '+searchedPlace.name;sel.appendChild(o3);}
-  if(coordPlace){const o4=document.createElement('option');o4.value='coords';o4.textContent='🧭 '+coordPlace.name;sel.appendChild(o4);}
+  if(searchedPlace){const o3=document.createElement('option');o3.value='search';o3.textContent='🔎 '+searchedDisplayName();sel.appendChild(o3);}
+  if(coordPlace){const o4=document.createElement('option');o4.value='coords';o4.textContent='🧭 '+coordDisplayName();sel.appendChild(o4);}
   // 1.130: saved places no longer offered as pack centres (Hilal: the list would keep accumulating) — centres are current location or map centre only.
   if(cur)sel.value=cur;
   const del=$('btnDelCoords');if(del)del.classList.toggle('hidden',!coordPlace); // 1.228
@@ -2178,24 +2239,35 @@ $('btnPinHere').onclick=()=>{
    25/50 km options are untouched. */
 function doPackSearch(){
   const q=($('packSearchInp').value||'').trim();
-  if(!q){$('packSearchMsg').textContent=L('اكتب اسم الموقع أولًا.','Write the place name first.');return}
-  if(!GN||!GN.searchPlace){$('packSearchMsg').textContent=L('البحث غير متاح في هذه النسخة.','Search is not available in this build.');return}
-  $('packSearchMsg').textContent=L('جارٍ البحث… (يحتاج إنترنت)','Searching… (needs internet)');
+  if(!q){packSearchMsgKind='empty';paintPackSearchMsg();return}
+  if(!GN||!GN.searchPlace){packSearchMsgKind='unavailable';paintPackSearchMsg();return}
+  lastSearchQuery=q;
+  packSearchMsgKind='searching';paintPackSearchMsg();
   $('packSearchRes').innerHTML='';
   GN.searchPlace(q,uiLang==='en'?'en':'ar');
 }
 window.__onPlaceSearch=function(res){
+  if(res&&res.lang&&res.lang!==uiLang)return; // stale reply in the previous language
   const box=$('packSearchRes');box.innerHTML='';
   const list=(res&&res.results)||[];
-  if(!list.length){$('packSearchMsg').textContent=L('لم يُعثر على الموقع — تأكد من الاسم والاتصال بالإنترنت ثم أعد المحاولة.','Place not found — check the name and your internet connection, then try again.');return}
-  $('packSearchMsg').textContent=L('اختر الموقع ليكون مركز الحزمة:','Choose the place as the pack centre:');
+  if(!list.length){packSearchMsgKind='notfound';paintPackSearchMsg();return}
+  // 1.229: a re-search after a language switch refreshes the chosen
+  // place's name from the nearest result, in the current language.
+  if(searchedPlace&&searchedPlace.nameLang!==uiLang){
+    let best=null,bd=1e18;
+    list.forEach(r=>{const d=(r.lat-searchedPlace.lat)**2+(r.lng-searchedPlace.lng)**2;if(d<bd){bd=d;best=r}});
+    if(best&&bd<0.01){searchedPlace.name=best.short||best.name;searchedPlace.nameLang=uiLang;
+      const keep=$('packCenter').value;fillPackCenters();if(keep)$('packCenter').value=keep;refreshPackEst();}
+  }
+  if(packSearchMsgKind!=='centre')packSearchMsgKind='choose';
+  paintPackSearchMsg();
   list.forEach(r=>{
     const b=document.createElement('button');b.className='btn small';b.style.display='block';b.style.margin='4px 0';b.style.textAlign='start';
     b.textContent='📍 '+r.name;
     b.onclick=()=>{
-      searchedPlace={lat:r.lat,lng:r.lng,name:r.short||r.name};
+      searchedPlace={lat:r.lat,lng:r.lng,name:r.short||r.name,nameLang:uiLang};
       fillPackCenters();$('packCenter').value='search';
-      $('packSearchMsg').textContent=L('المركز الآن: ','Centre is now: ')+searchedPlace.name+L(' — اختر النطاق (٢٥ أو ٥٠ أو ٥٠٠ كم) ثم نزّل الحزمة.',' — choose the range (25, 50 or 500 km), then download the pack.');
+      packSearchMsgKind='centre';paintPackSearchMsg();
       refreshPackEst();
     };
     box.appendChild(b);
@@ -2246,20 +2318,11 @@ function checkCoords(lat,lng){
 }
 function doPackCoords(){
   const r=parseCoords($('packCoordInp').value);
-  const msg=$('packCoordMsg');
-  if(r.err){
-    msg.textContent=
-      r.err==='empty'?L('أدخل الإحداثيات أولًا، مثال: 22.9333, 57.5333','Enter the coordinates first, e.g. 22.9333, 57.5333'):
-      r.err==='swapped'?L('يبدو أن الرقمين معكوسان: خط العرض أولًا (بين ‎-90 و90) ثم خط الطول. صحّحهما وأعد المحاولة.','The two numbers look swapped: latitude first (between -90 and 90), then longitude. Fix them and try again.'):
-      r.err==='lat'?L('خط العرض غير صحيح: يجب أن يكون بين ‎-90 و90.','Latitude is not valid: it must be between -90 and 90.'):
-      r.err==='lng'?L('خط الطول غير صحيح: يجب أن يكون بين ‎-180 و180.','Longitude is not valid: it must be between -180 and 180.'):
-      L('لم أفهم الإحداثيات. اكتبها هكذا: خط العرض، خط الطول — مثال: 22.9333, 57.5333','I could not read those coordinates. Write them as latitude, longitude — e.g. 22.9333, 57.5333');
-    return;
-  }
-  coordPlace={lat:r.lat,lng:r.lng,name:L('إحداثيات ','Coordinates ')+r.lat.toFixed(5)+', '+r.lng.toFixed(5)};
+  if(r.err){packCoordMsgKind='error';packCoordMsgArg=r.err;paintPackCoordMsg();return}
+  coordPlace={lat:r.lat,lng:r.lng,placeName:'',nameLang:''};
   fillPackCenters();$('packCenter').value='coords';
-  msg.textContent=L('المركز الآن: ','Centre is now: ')+coordPlace.name+L(' — اختر النطاق (٢٥ أو ٥٠ أو ٥٠٠ كم) ثم نزّل الحزمة.',' — choose the range (25, 50 or 500 km), then download the pack.')
-    +(GN&&GN.reversePlace?L(' جارٍ جلب اسم الموقع…',' Fetching the place name…'):'');
+  packCoordMsgKind='centre';packCoordMsgArg=(GN&&GN.reversePlace)?'fetching':'';
+  paintPackCoordMsg();
   refreshPackEst();
   /* 1.227 (Hilal's order): show the place name beside typed coordinates.
      Reverse geocoding is online (Nominatim via the native bridge); if it
@@ -2273,16 +2336,14 @@ function coordNameLabel(placeName,lat,lng){
 }
 window.__onCoordName=function(res){
   if(!coordPlace||!res)return;
+  if(res.lang&&res.lang!==uiLang)return; // stale reply in the previous language
   if(Math.abs(coordPlace.lat-res.lat)>1e-9||Math.abs(coordPlace.lng-res.lng)>1e-9)return; // stale reply for older coordinates
   const nm=(res.name||'').trim();
-  if(!nm){ // no name found / offline: coordinates alone, nothing claimed
-    $('packCoordMsg').textContent=L('المركز الآن: ','Centre is now: ')+coordPlace.name+L(' — اختر النطاق (٢٥ أو ٥٠ أو ٥٠٠ كم) ثم نزّل الحزمة.',' — choose the range (25, 50 or 500 km), then download the pack.');
-    return;
-  }
-  coordPlace.name=coordNameLabel(nm,coordPlace.lat,coordPlace.lng);
+  coordPlace.placeName=nm;coordPlace.nameLang=nm?uiLang:'';
+  if(packCoordMsgKind==='centre')packCoordMsgArg='';
   const keep=$('packCenter').value;
   fillPackCenters();$('packCenter').value=keep||'coords';
-  $('packCoordMsg').textContent=L('المركز الآن: ','Centre is now: ')+coordPlace.name+L(' — اختر النطاق (٢٥ أو ٥٠ أو ٥٠٠ كم) ثم نزّل الحزمة.',' — choose the range (25, 50 or 500 km), then download the pack.');
+  paintPackCoordMsg();
   refreshPackEst();
 };
 /* 1.228 (Hilal's order): delete the typed coordinates from the pack-centre
@@ -2296,8 +2357,8 @@ function doDeleteCoords(){
   $('packCoordInp').value='';
   fillPackCenters();
   if(wasChosen)$('packCenter').value='loc';
-  $('packCoordMsg').textContent=L('حُذفت الإحداثيات من قائمة المركز. الحزمة المنزّلة باقية باسم موقعها وموقعه كما هي.','Coordinates deleted from the centre list. The downloaded pack remains with its place name and location, untouched.')
-    +(wasChosen?L(' المركز الآن: موقعي الحالي.',' Centre is now: My current location.'):'');
+  packCoordMsgKind='deleted';packCoordMsgArg=wasChosen?'wasChosen':'';
+  paintPackCoordMsg();
   refreshPackEst();
 }
 $('btnDelCoords').onclick=doDeleteCoords;

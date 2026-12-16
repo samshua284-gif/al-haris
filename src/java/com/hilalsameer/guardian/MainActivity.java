@@ -698,7 +698,7 @@ public class MainActivity extends Activity {
                 } catch (Exception ignored) {}
                 try {
                     JSONObject res = new JSONObject();
-                    res.put("results", out);
+                    res.put("results", out); res.put("lang", "en".equals(lang) ? "en" : "ar");
                     pushJs("window.__onPlaceSearch&&window.__onPlaceSearch(" + res.toString() + ")");
                 } catch (Exception ignored) {}
             }).start();
@@ -731,13 +731,13 @@ public class MainActivity extends Activity {
                             }
                             String country = addr.optString("country", "").trim();
                             if (!name.isEmpty() && !country.isEmpty() && !name.contains(country))
-                                name = name + "، " + country;
+                                name = name + ("en".equals(lang) ? ", " : "، ") + country;
                         }
                     }
                 } catch (Exception ignored) { name = ""; }
                 try {
                     JSONObject res = new JSONObject();
-                    res.put("lat", lat); res.put("lng", lng); res.put("name", name);
+                    res.put("lat", lat); res.put("lng", lng); res.put("name", name); res.put("lang", "en".equals(lang) ? "en" : "ar");
                     pushJs("window.__onCoordName&&window.__onCoordName(" + res.toString() + ")");
                 } catch (Exception ignored) {}
             }).start();
