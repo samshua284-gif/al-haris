@@ -92,7 +92,7 @@ function applyStaticLang(){
    1.143, so the exact-match walker missed it at every version bump and
    the footer never translated. The walker skips #appFooter (above) and
    footerPaint owns its text in both languages. */
-const APP_VERSION='1.241';
+const APP_VERSION='1.242';
 function footerPaint(){const f=$('appFooter');if(f)f.textContent=L('الحارس ','The Guardian ')+APP_VERSION+L(' — مشروع مجاني لكل إنسان، في كل بلد.',' — a free project for every human, in every country.')}
 function localizeStyle(st){
   if(uiLang!=='en'||!st)return st;
@@ -268,11 +268,16 @@ function toast(msg){
 }
 
 /* ---------- places & arrow ---------- */
+/* 1.242 (Hilal): the saved-places hide box keeps the LAST TWO saved
+   places visible and hides only those before them; «إظهار» restores
+   all. Declared here so renderHome re-applies it on every rebuild
+   (location fixes rebuild the rows). */
+let placesHidden=false;
 function renderHome(){
   const pl=state.places||[];const hp=$('homePlaces');
   if(hp&&!placeEditOpen){
     if(!pl.length)hp.innerHTML='<p class="dim">'+L('لا أماكن بعد — ثبّت أماكنك من تبويب «الأماكن» فتظهر هنا.','No places yet — pin your places from the Places tab and they will appear here.')+'</p>';
-    else{hp.innerHTML='';pl.forEach((p,i)=>{const d=document.createElement('div');d.className='placeRow';const dist=myLoc?fmtDist(hav(myLoc.lat,myLoc.lng,p.lat,p.lng)):'';d.innerHTML='<span>📍 <b>'+p.name+'</b> <span class="dim">'+dist+'</span><br><span class="dim">'+placeSavedLabel(p)+'</span></span>';
+    else{hp.innerHTML='';pl.forEach((p,i)=>{const d=document.createElement('div');d.className='placeRow'+((placesHidden&&i<pl.length-2)?' hidden':'');const dist=myLoc?fmtDist(hav(myLoc.lat,myLoc.lng,p.lat,p.lng)):'';d.innerHTML='<span>📍 <b>'+p.name+'</b> <span class="dim">'+dist+'</span><br><span class="dim">'+placeSavedLabel(p)+'</span></span>';
     d.onclick=e=>{if(e.target.tagName==='BUTTON'||e.target.tagName==='INPUT')return;unhidePlace(p);openMapAt(p.lat,p.lng)};
     /* 1.189 (Hilal): Saved Places on the Home page is the one home of
        renaming and deletion — every place is managed here, the newest
@@ -2661,11 +2666,14 @@ function paintPackToggle(){
 function togglePacksHidden(){packsHidden=!packsHidden;paintPackToggle();return packsHidden}
 $('btnTogglePacks').onclick=()=>{togglePacksHidden()};
 /* 1.241 addition (Hilal, same sitting): same foggy-yellow hide/show
-   box for the saved-places list — display only, data untouched. */
-let placesHidden=false;
+   box for the saved-places list — display only, data untouched.
+   1.242 (Hilal): hiding keeps the last two saved places visible and
+   hides only those before them; showing restores all. */
 function paintPlacesToggle(){
   const b=$('btnTogglePlaces'),list=$('homePlaces');if(!b||!list)return;
-  list.classList.toggle('hidden',placesHidden);
+  list.classList.remove('hidden');
+  const rows=list.children;
+  for(let i=0;i<rows.length;i++)rows[i].classList.toggle('hidden',placesHidden&&i<rows.length-2);
   b.textContent=placesHidden?L('إظهار','Show'):L('إخفاء','Hide');
 }
 function togglePlacesHidden(){placesHidden=!placesHidden;paintPlacesToggle();return placesHidden}
