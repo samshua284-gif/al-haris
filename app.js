@@ -92,7 +92,7 @@ function applyStaticLang(){
    1.143, so the exact-match walker missed it at every version bump and
    the footer never translated. The walker skips #appFooter (above) and
    footerPaint owns its text in both languages. */
-const APP_VERSION='1.272';
+const APP_VERSION='1.273';
 function footerPaint(){const f=$('appFooter');if(f)f.textContent=L('الحارس ','The Guardian ')+APP_VERSION+L(' — مشروع مجاني لكل إنسان، في كل بلد.',' — a free project for every human, in every country.')}
 function localizeStyle(st){
   if(uiLang!=='en'||!st)return st;
@@ -470,8 +470,7 @@ function scheduleAzRender(){
 window.__onAz=a=>{if(isFinite(a)){azNative=+a;azNativeTs=Date.now();scheduleAzRender()}};
 function phoneHeading(){return (azNative!=null&&Date.now()-azNativeTs<3000)?azNative:heading}
 let calmBeyondSince=0,calmBeyondDir=0,bearingAnim=false,bearingAnimN=0,bearingStepTs=0;
-let mapGreenLock=false,smHeading=null,smHeadingTs=0,greenRelSince=0;
-let mapAway=false; // 1.270: walking away from the pin (heading in the away hemisphere)
+let smHeading=null,smHeadingTs=0;
 function bearingRetry(){if(bearingAnim||typeof requestAnimationFrame!=='function')return;
   if(++bearingAnimN>300)return; /* ~5 s of frames, then wait for the next sensor call */
   bearingAnim=true;requestAnimationFrame(()=>{bearingAnim=false;applyHeadingUp()})}
@@ -542,38 +541,18 @@ function applyHeadingUp(){if(!headingUp||!mapObj)return;
        truly on the pin (<=2.5 m, direction meaningless) holds. */
     if(dd<=2.5){calmBeyondSince=0;calmBeyondDir=0;bearingAnimN=0;applyHeadingUp._ts=now;return}
     const tb=brg(ploc.lat,ploc.lng,navTarget.lat,navTarget.lng);
-    const d=Math.abs(((smHeading-tb+540)%360)-180);
-    /* 1.271 Hilal's solution literally: within a 2 m lateral
-       deviation the green does not change and the map does not
-       rotate either — hold the bearing exactly (walking plainly
-       away d>=60 still turns, as 1.270). */
-    if(typeof ptrGreen!=='undefined'&&ptrGreen&&typeof ptrPerpAbs!=='undefined'&&
-       ptrPerpAbs!=null&&ptrPerpAbs<=2&&d<60&&typeof ptrMoving!=='undefined'&&ptrMoving){
-      calmBeyondSince=0;calmBeyondDir=0;bearingAnimN=0;applyHeadingUp._ts=now;return}
-    if(!mapGreenLock&&d<=21)mapGreenLock=true;
-    else if(mapGreenLock&&d>=25){
-      if(!greenRelSince)greenRelSince=now;
-      else if(now-greenRelSince>=600){mapGreenLock=false;greenRelSince=0}}
-    else greenRelSince=0;
-    /* 1.270 (Hilal's field report, screenshot remaining 79 m: walking
-       OPPOSITE the pin, yet the pin stayed up and the arrow pointed
-       up toward it — why does the pin not go behind him and the
-       arrow point back?). Near (<100 m) the desired bearing was
-       ALWAYS the smoothed pin bearing (1.263), so inside 100 m the
-       map never turned with him however he walked; far away it
-       already turned to his heading on deviation. A smoothed
-       heading plainly away (>=120 deg off the pin bearing —
-       the distance is actually growing; sideways 90 keeps pin-up) now engages heading-up at
-       every distance: desired bearing is his smoothed heading, the
-       pin goes behind him and the arrow (pin bearing minus map
-       bearing) points back, yellow. Hysteresis releases at <=60 deg
-       back to pin-up, so the boundary cannot flip-flop; deviation
-       <120 near keeps the 1.263 map/arrow/pin together, and
-       straight-at-pin stability (1.257) is untouched. Judged on
-       the smoothed heading, so walking azimuth swing neither
-       engages it aligned nor drops it opposite. */
-    if(d>=120)mapAway=true;
-    else if(d<=60)mapAway=false;
+    /* 1.273 (Hilal's choice 22:14: «الأخضر بالزاوية فقط بلا
+       مترين» — he judged the 2 m rule a failure: far from the pin
+       2 m is a tiny angle, so green stayed while he drifted off
+       the pin's path). The 2 m rule is DELETED, colour and map
+       alike. One angle judge now rules both: straight at the pin
+       (ptrGreen, the one deviation number in updatePtr) the map
+       holds pin-up fixed; deviated (yellow) the map rotates with
+       his smoothed heading, near and far, opposite walk included
+       (pin behind him, arrow pointing back). Returning to
+       straightness re-earns green and glides the map back pin-up.
+       The colour's 10/19 deg hysteresis is the map mode's
+       hysteresis too, so the boundary cannot flip-flop. */
     near=dd<100;
     if(near){
       const key=navTarget.lat+','+navTarget.lng;
@@ -587,30 +566,13 @@ function applyHeadingUp(){if(!headingUp||!mapObj)return;
         (((tb-applyHeadingUp._tbSm+540)%360)-180)*(1-Math.exp(-dtTb/tauTb))+360)%360;
       band=dd<12?Math.min(6,Math.max(3,Math.atan2(Math.max(acc,4),dd)*180/Math.PI/4))
                 :Math.min(3.5,Math.max(1.5,Math.atan2(Math.max(acc,4),dd)*180/Math.PI/6));
-      /* 1.263 (Hilal's addition: near, the map direction with the
-         arrow and the arrow with the pin does not work). 1.262 still
-         turned the map to his heading on a hard deviation (>=45 deg)
-         near, parting map from arrow/pin exactly when he is close
-         and needs them together. Near, the desired bearing is now
-         ALWAYS the smoothed pin bearing: map, arrow and pin up
-         together, aligned or deviated (colour still judges his
-         heading). Smoothing/glide quickened (tauTb 1.4->0.5 under
-         25 m) so it actually arrives while he walks near. */
-      desired=applyHeadingUp._tbSm;proof=0;rate=60;
-      /* 1.270: walking away near, heading-up wins over pin-up (see
-         mapAway above) — one smooth sweep, band 10 deg so azimuth
-         swing does not sway the map once turned. */
-      if(mapAway){desired=smHeading;band=10;proof=0;rate=90}
-    }else if(mapGreenLock){desired=tb;
+      if(typeof ptrGreen!=='undefined'&&ptrGreen){desired=applyHeadingUp._tbSm;proof=0;rate=60}
+      else{desired=smHeading;band=10;proof=0;rate=90}
+    }else if(typeof ptrGreen!=='undefined'&&ptrGreen){desired=tb;
       band=Math.min(12,Math.max(2.5,Math.atan2(Math.max(acc,4),dd)*180/Math.PI));
       proof=0;rate=60}
-  /* 1.271 Hilal literally: beyond 2 m lateral deviation the map
-     ROTATES with him (heading-up), whatever pin-up would have done
-     near or far; inside 2 m it held above. Straight back at the
-     pin (d<=6) pin-up and heading-up agree, nothing to force. */
-  if(typeof ptrPerpAbs!=='undefined'&&ptrPerpAbs!=null&&ptrPerpAbs>2&&
-     typeof ptrMoving!=='undefined'&&ptrMoving&&d>6){desired=smHeading;band=10;proof=0;rate=60}
-  }else{mapGreenLock=false;greenRelSince=0;mapAway=false}
+    else{desired=smHeading;band=10;proof=500;rate=60}
+  }
   const err=((desired-lastBearingApplied+540)%360)-180;
   if(Math.abs(err)<=band){calmBeyondSince=0;calmBeyondDir=0;bearingAnimN=0;applyHeadingUp._ts=now;return}
   const dir=err>0?1:-1;
@@ -2094,6 +2056,66 @@ function renderMapUser(){
   }else mapUserMarker.setLngLat([dispLoc.lng,dispLoc.lat]);
   renderHalo();
   updatePtr();
+  renderNavLine();
+}
+/* 1.273 (Hilal's order: «ابني الخط المتقطع من السهم إلى الدبوس
+   بإتقان هذه المرة»). The dashed guide line from his arrow to the
+   pin, built carefully: a GeoJSON line from the DISPLAYED position
+   (the arrow's own dot, gliding — never the raw fix, so the line
+   never jumps) to the target, drawn as a dark casing under a
+   dashed core whose colour is the arrow's own colour (yellow
+   deviated, green straight — one glance reads both). It leaves
+   with the pin when hidden (1.251/1.252 rule), vanishes with no
+   target, recreates itself after a roads/satellite style switch
+   (style.load wipes sources; renderMapUser runs there), and only
+   re-uploads geometry when an endpoint truly moved (>=0.25 m) or
+   the target/visibility changed — no per-frame setData starving
+   zoom (1.265 lesson). Markers are DOM, so pin and arrow always
+   draw above the line's ends. */
+function ensureNavLine(){
+  if(!mapObj)return false;
+  try{
+    if(!mapObj.getSource('navlinesrc')){
+      mapObj.addSource('navlinesrc',{type:'geojson',data:{type:'Feature',geometry:{type:'LineString',coordinates:[]}}});
+      mapObj.addLayer({id:'navlinecase',type:'line',source:'navlinesrc',
+        layout:{'line-cap':'round','line-join':'round'},
+        paint:{'line-color':'rgba(10,14,24,.55)','line-width':5,'line-dasharray':[2.2,1.6]}});
+      mapObj.addLayer({id:'navline',type:'line',source:'navlinesrc',
+        layout:{'line-cap':'round','line-join':'round'},
+        paint:{'line-color':'#ffd94d','line-width':2.6,'line-dasharray':[2.2,1.6],'line-opacity':.95}});
+      renderNavLine._sig='';renderNavLine._col='';
+    }
+    return true;
+  }catch(e){return false}
+}
+function navLinePaint(){
+  const col=(typeof ptrGreen!=='undefined'&&ptrGreen)?'#3dff7a':'#ffd94d';
+  if(renderNavLine._col===col)return;
+  if(!ensureNavLine())return;
+  try{mapObj.setPaintProperty('navline','line-color',col);renderNavLine._col=col}catch(e){}
+}
+function renderNavLine(){
+  if(!mapObj)return;
+  const show=!!(navTarget&&myLoc&&!navTargetHidden());
+  const from=show?((typeof dispLoc!=='undefined'&&dispLoc)?dispLoc:myLoc):null;
+  /* style switch wiped the source: forget the signature so the
+     geometry is re-uploaded into the recreated source */
+  try{if(!mapObj.getSource('navlinesrc'))renderNavLine._sig=null}catch(e){renderNavLine._sig=null}
+  const sig=show?(from.lat.toFixed(6)+','+from.lng.toFixed(6)+'|'+navTarget.lat+','+navTarget.lng):'';
+  if(sig===renderNavLine._sig){navLinePaint();return}
+  /* endpoint moved <0.25 m: geometry on screen is identical, skip */
+  const lf=renderNavLine._from;
+  if(show&&lf&&renderNavLine._sig!==null&&renderNavLine._tgt===navTarget.lat+','+navTarget.lng&&
+     hav(lf.lat,lf.lng,from.lat,from.lng)<0.25){navLinePaint();return}
+  if(!ensureNavLine())return;
+  let src=null;try{src=mapObj.getSource('navlinesrc')}catch(e){}
+  if(!src)return;
+  try{src.setData({type:'Feature',geometry:{type:'LineString',
+    coordinates:show?[[from.lng,from.lat],[navTarget.lng,navTarget.lat]]:[]}})}catch(e){return}
+  renderNavLine._sig=sig;
+  renderNavLine._from=show?{lat:from.lat,lng:from.lng}:null;
+  renderNavLine._tgt=show?navTarget.lat+','+navTarget.lng:'';
+  navLinePaint();
 }
 /* 1.164: Hilal's pointer — a short YELLOW LINE glued to the front of his
    blue dot, tipped with a small BLUE arrowhead, walking with the dot and
@@ -2118,17 +2140,6 @@ function ptrHeading(){
   return phoneHeading();
 }
 let ptrGreen=false;
-let ptrGreenLine=null; // 1.271: line from where green was earned to the pin (Hilal's 2 m rule)
-let ptrPerpAbs=null;   // 1.271: |lateral deviation| from that line, metres; map reads it too
-let ptrMoving=false;   // 1.271: actually walking (the 2 m rule is a walking rule)
-function ptrCrossTrack(ploc){
-  if(!ptrGreenLine||!ploc)return null;
-  const R=6371000,rad=Math.PI/180,latO=ptrGreenLine.oLat*rad;
-  const dxT=(ptrGreenLine.tLng-ptrGreenLine.oLng)*rad*R*Math.cos(latO),dyT=(ptrGreenLine.tLat-ptrGreenLine.oLat)*rad*R;
-  const len=Math.hypot(dxT,dyT);if(len<1)return null;
-  const dxP=(ploc.lng-ptrGreenLine.oLng)*rad*R*Math.cos(latO),dyP=(ploc.lat-ptrGreenLine.oLat)*rad*R;
-  return (dxP*dyT-dyP*dxT)/len;
-}
 /* 1.271 (Hilal returned to testing: result negative — sometimes the
    green arrow does not appear at all, sometimes it appears AT a
    deviation and vanishes; screenshot 1.26 km, arrow up toward the
@@ -2164,7 +2175,7 @@ function updatePtr(){
      stay after hiding, even inside the frozen arrival zone below
      (which returns before the colour logic). The pointer itself stays,
      only its colour resets; returning to the pin re-earns green. */
-  if(navTargetHidden()){ptrGreen=false;ptr._devVec=null;ptrGreenLine=null;ptrPerpAbs=null;ptr._beyond2=false;const hl=ptr.children&&ptr.children[0];if(hl)hl.className='mePtrLine'}
+  if(navTargetHidden()){ptrGreen=false;ptr._devVec=null;const hl=ptr.children&&ptr.children[0];if(hl)hl.className='mePtrLine'}
   const ploc=(typeof dispLoc!=='undefined'&&dispLoc)?dispLoc:myLoc;
   const tb=brg(ploc.lat,ploc.lng,navTarget.lat,navTarget.lng);
   /* 1.265 (Hilal: after deviating the arrow takes time to turn
@@ -2194,7 +2205,7 @@ function updatePtr(){
      target no longer resets the angle to snap onto it; the arrow
      glides from wherever it points to the new pin. Only the very
      first angle ever is seeded. */
-  if(key!==ptrKey){ptrKey=key;ptrFrozen=false;ptrFrozenKey='';ptrFrozenGeo=null;ptr._nearAlignSince=0;ptrGreen=false;ptr._devVec=null;ptrGreenLine=null;ptrPerpAbs=null;ptr._beyond2=false}
+  if(key!==ptrKey){ptrKey=key;ptrFrozen=false;ptrFrozenKey='';ptrFrozenGeo=null;ptr._nearAlignSince=0;ptrGreen=false;ptr._devVec=null}
   // 1.223 (Hilal's field report, 2026-12-04): inside the arrival zone
   // the bearing is pure GPS wander — the range is a few metres and the
   // fixes wander by metres, so the raw angle flipped side to side and
@@ -2225,20 +2236,29 @@ function updatePtr(){
      tr.push({lat:ploc.lat,lng:ploc.lng,ts:nowT});
      while(tr.length>2&&(nowT-tr[0].ts>30000||tr.length>80))tr.shift();
    }
-   const win=accPtr<=6?18:(accPtr<=12?24:32);
-   let moveDev=null,moving=false;
+   const win=accPtr<=6?12:(accPtr<=12?16:22);
+   let moveDev=null,moveDevS=null,moving=false;
    let moveRef=null;
    for(let i=tr.length-1;i>=0;i--){
      const age=nowT-tr[i].ts;if(age>25000)break;
      if(age>=3500&&age<=6000&&(!moveRef||Math.abs(age-4500)<Math.abs(nowT-moveRef.ts-4500)))moveRef=tr[i];
      if(moveDev==null&&hav(tr[i].lat,tr[i].lng,ploc.lat,ploc.lng)>=win)
        moveDev=((brg(tr[i].lat,tr[i].lng,ploc.lat,ploc.lng)-tb+540)%360)-180;
+     if(moveDevS==null&&hav(tr[i].lat,tr[i].lng,ploc.lat,ploc.lng)>=win/2)
+       moveDevS=((brg(tr[i].lat,tr[i].lng,ploc.lat,ploc.lng)-tb+540)%360)-180;
    }
-   moving=!!moveRef&&hav(moveRef.lat,moveRef.lng,ploc.lat,ploc.lng)>=3;ptrMoving=moving;
-   if(!moving)moveDev=null;
+   moving=!!moveRef&&hav(moveRef.lat,moveRef.lng,ploc.lat,ploc.lng)>=3;
+   if(!moving){moveDev=null;moveDevS=null}
    let sx=0,sy=0,sw=0;
    const wit=(devDeg,w)=>{const r=devDeg*Math.PI/180;sx+=w*Math.sin(r);sy+=w*Math.cos(r);sw+=w};
    if(moveDev!=null)wit(moveDev,4);
+   /* 1.273: a second, half-window travel witness (weight 2) — the
+      long window alone diluted a fresh deviation with the straight
+      segment behind it, so green lingered seconds into a real
+      deviation with the phone front held at the pin (simulation:
+      green until 8.4 s after deviating -40 deg; with the short
+      witness it yellows in time and no return flash appears). */
+   if(moveDevS!=null)wit(moveDevS,2);
    if(gpsCourse!=null&&nowT-gpsCourseTs<5000)
      wit(((gpsCourse-tb+540)%360)-180,1);
    if(ptr._signedSmPh!=null)wit(ptr._signedSmPh,moving?1.5:3);
@@ -2251,61 +2271,21 @@ function updatePtr(){
      ptr._devVec.x+=(vx-ptr._devVec.x)*aD;
      ptr._devVec.y+=(vy-ptr._devVec.y)*aD;
      devSm=Math.abs(Math.atan2(ptr._devVec.x,ptr._devVec.y)*180/Math.PI);
-     /* Hilal's own solution, literally (2026-12-16 22:06): «لا يتغير
-        الأخضر عند الانحراف ٢ متر ولا تدور الخريطة كذلك» — green
-        does not change at a 2 m deviation, and the map does not
-        rotate either. While green and within 2 m laterally of the
-        line to the pin, the colour is frozen green (walking plainly
-        away, dev>=60, still yellows — perp stays ~0 backwards);
-        applyHeadingUp holds the map bearing on the same rule.
-        Beyond 2 m the one deviation number judges again. */
-     const perp=ptrCrossTrack(ploc);
-     ptrPerpAbs=perp!=null?Math.abs(perp):null;
-     /* Hilal completed it literally: «ما بعد ٢ متر تدور الخريطة
-        والسهم يتحول أصفر» — beyond 2 m the map rotates and the
-        arrow turns yellow. So while walking: perp<=2 frozen green
-        + frozen map (above); perp>2 yellow at once and the map is
-        released to rotate with him (applyHeadingUp), until he is
-        back within 2 m.
-        1.272 Hilal completed the return literally (22:10): «وعند
-        الرجوع في محيط مترين يتحول السهم من اصفر الى اخضر» — on
-        returning within the 2 m perimeter the arrow turns yellow
-        to green. Two gaps closed: (a) a diagonal return (deviation
-        still >=17) crossed back inside 2 m still yellow, because
-        frozen green required green already; the crossing itself
-        (was beyond, now inside, walking, not plainly away) now
-        turns green at entry and the map holds again on the same
-        rule. The line is NOT re-anchored at entry, so leaving the
-        corridor on either side is beyond 2 m again: yellow, map
-        rotates. (b) while still beyond 2 m, green could re-earn
-        at dev<=12 — during the turn back the smoothed deviation
-        dips through 12 while he is metres outside, and a parallel
-        offset walk re-anchored the line and borrowed green without
-        ever returning. Beyond 2 m now stays yellow until the
-        return inside 2 m — his rule with no exception: even
-        walking straight at the pin from beyond the corridor, the
-        arrow is yellow while beyond and turns green on the return
-        inside 2 m (the corridor is the judge while walking). */
-     const returned2=moving&&ptr._beyond2&&ptrPerpAbs!=null&&ptrPerpAbs<=2&&devSm<60;
-     if(ptrPerpAbs!=null)ptr._beyond2=ptrPerpAbs>2;
-     if(returned2){ptrGreen=true}
-     else if(moving&&ptrGreen&&ptrPerpAbs!=null&&ptrPerpAbs<=2&&devSm<60){/* frozen green */}
-     /* Beyond 2 m yellow — with state hysteresis for GPS wander:
-        green already held is lost beyond 2 m only on a real
-        deviation (dev>6), so a straight walk in poor accuracy
-        whose displayed perp wanders past 2 m does not flicker
-        yellow; but yellow beyond 2 m never re-earns there —
-        only the return inside 2 m turns it green. */
-     else if(moving&&ptrPerpAbs!=null&&ptrPerpAbs>2&&(!ptrGreen||devSm>6)){ptrGreen=false}
-     else if(devSm<=12){if(!ptrGreen||!ptrGreenLine||(devSm<=5&&ptrPerpAbs!=null&&ptrPerpAbs<1)){
-       ptrGreenLine={oLat:ploc.lat,oLng:ploc.lng,tLat:navTarget.lat,tLng:navTarget.lng};
-       ptrPerpAbs=0;ptr._beyond2=false}
-       ptrGreen=true}
-     else if(devSm>=17){ptrGreen=false}
+     /* 1.273 (Hilal's choice: «الأخضر بالزاوية فقط بلا مترين»).
+        The 2 m lateral rule of 1.271/1.272 is deleted whole — no
+        line, no corridor, no return-inside-2 m. The one smoothed
+        deviation angle alone judges: green <=10 deg (straight at
+        the pin), yellow >=19 deg (deviated), the band between
+        keeps the colour. Returning to straightness re-earns green
+        wherever he is; drifting at a shallow angle far away
+        yellows by its angle, not by metres. */
+     if(devSm<=10)ptrGreen=true;
+     else if(devSm>=19)ptrGreen=false;
    }
    ptr._devSm=devSm;
    const line0=ptr.children&&ptr.children[0];
    if(line0)line0.className=ptrGreen?'mePtrLine on':'mePtrLine';
+   if(typeof navLinePaint==='function')navLinePaint();
   }
   /* 1.260 (Hilal's field report, screenshot: remaining 19 m): deviating
      near the pin, about twenty metres out, the arrow neither turned
@@ -2487,6 +2467,7 @@ function updateNav(){
     if(navArrowMarker){navArrowMarker.remove();navArrowMarker=null}
     if(navTgtMarker){navTgtMarker.remove();navTgtMarker=null}
     updatePtr();
+    renderNavLine();
     return;
   }
   const b=brg(myLoc.lat,myLoc.lng,navTarget.lat,navTarget.lng);
@@ -2544,6 +2525,7 @@ function updateNav(){
     navTgtMarker=new maplibregl.Marker({element:te,anchor:'center'}).setLngLat([navTarget.lng,navTarget.lat]).addTo(mapObj);
   }else navTgtMarker.setLngLat([navTarget.lng,navTarget.lat]);
   updatePtr();
+  renderNavLine();
 }
 /* 1.149 (Hilal's request, 2026-11-24): a REAL compass at the map's top-left.
    The dial ring rotates against his effective heading — GPS course while he
@@ -3170,7 +3152,7 @@ $('btnOpenMapDl').onclick=()=>{showPage('map');setTimeout(()=>{const el=$('packC
 $('btnBackFromMap').onclick=()=>showPage('home');
 $('btnLayerRoads').onclick=()=>setMapLayer(false);
 $('btnLayerSat').onclick=()=>setMapLayer(true);
-$('btnHeadingUp').onclick=()=>{headingUp=!headingUp;$('btnHeadingUp').classList.toggle('gold',headingUp);lastBearingApplied=null;mapGreenLock=false;smHeading=null;greenRelSince=0;mapAway=false;if(headingUp){applyHeadingUp()}else if(mapObj){try{mapObj.easeTo({bearing:0,duration:300})}catch(e){}}};
+$('btnHeadingUp').onclick=()=>{headingUp=!headingUp;$('btnHeadingUp').classList.toggle('gold',headingUp);lastBearingApplied=null;smHeading=null;if(headingUp){applyHeadingUp()}else if(mapObj){try{mapObj.easeTo({bearing:0,duration:300})}catch(e){}}};
 $('btnMyLoc').onclick=()=>{
   hidePackPreviewDot(); // 1.232: returning to my place ends the pack preview dot
   if(!myLoc){if(GN&&GN.requestLocation)GN.requestLocation();alert(L('لا إشارة GPS بعد: امنح التطبيق إذن الموقع وفعّل GPS ثم انتظر ثوانٍ.','No GPS signal yet: grant the app location permission, turn on GPS, then wait a few seconds.'));return}
