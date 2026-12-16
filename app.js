@@ -118,6 +118,28 @@ function localizeStyle(st){
    and neither journeyPin nor navTarget caches a name (coords only), so
    persisting the rewrite here re-names the place everywhere at once. */
 const AUTO_PLACE_NAME_RE=/^(?:مكاني|My place) — (\d{2}:\d{2})$/;
+/* 1.239 (Hilal's order, 2026-12-16): every saved place carries its
+   save date+time fixed beside it, and renaming touches the place name
+   ONLY — never the date/time. New pins store savedAt (epoch ms) at
+   both pin sites. Old places have no stored date: show honestly what
+   exists — an auto-named pin's HH:MM is its save time (date not
+   stored), a typed-name pin has neither. Renaming an old auto-named
+   pin first preserves its HH:MM as savedTimeOnly so the time survives
+   the new name. */
+function placeSavedLabel(p){
+  if(p&&isFinite(p.savedAt)&&p.savedAt>0){
+    const d=new Date(p.savedAt),pad=n=>(''+n).padStart(2,'0');
+    return L('حُفظ ','Saved ')+'\u2066'+d.getFullYear()+'/'+pad(d.getMonth()+1)+'/'+pad(d.getDate())+' '+pad(d.getHours())+':'+pad(d.getMinutes())+'\u2069';
+  }
+  const t=p&&(p.savedTimeOnly||((p.name||'').match(AUTO_PLACE_NAME_RE)||[])[1]);
+  if(t)return L('وقت الحفظ ','Saved at ')+'\u2066'+t+'\u2069'+L(' — التاريخ غير مخزن',' — date not stored');
+  return L('تاريخ الحفظ غير مخزن','Save date not stored');
+}
+function preservePlaceTime(p){
+  if(!p||p.savedAt||p.savedTimeOnly)return;
+  const m=(p.name||'').match(AUTO_PLACE_NAME_RE);
+  if(m)p.savedTimeOnly=m[1];
+}
 function relocalizePlaceNames(){
   const pl=state.places||[];let changed=false;
   pl.forEach(p=>{if(!p||typeof p.name!=='string')return;
@@ -241,7 +263,7 @@ function renderHome(){
   const pl=state.places||[];const hp=$('homePlaces');
   if(hp&&!placeEditOpen){
     if(!pl.length)hp.innerHTML='<p class="dim">'+L('لا أماكن بعد — ثبّت أماكنك من تبويب «الأماكن» فتظهر هنا.','No places yet — pin your places from the Places tab and they will appear here.')+'</p>';
-    else{hp.innerHTML='';pl.forEach((p,i)=>{const d=document.createElement('div');d.className='placeRow';const dist=myLoc?fmtDist(hav(myLoc.lat,myLoc.lng,p.lat,p.lng)):'';d.innerHTML='<span>📍 <b>'+p.name+'</b> <span class="dim">'+dist+'</span></span>';
+    else{hp.innerHTML='';pl.forEach((p,i)=>{const d=document.createElement('div');d.className='placeRow';const dist=myLoc?fmtDist(hav(myLoc.lat,myLoc.lng,p.lat,p.lng)):'';d.innerHTML='<span>📍 <b>'+p.name+'</b> <span class="dim">'+dist+'</span><br><span class="dim">'+placeSavedLabel(p)+'</span></span>';
     d.onclick=e=>{if(e.target.tagName==='BUTTON'||e.target.tagName==='INPUT')return;unhidePlace(p);openMapAt(p.lat,p.lng)};
     /* 1.189 (Hilal): Saved Places on the Home page is the one home of
        renaming and deletion — every place is managed here, the newest
@@ -251,7 +273,7 @@ function renderHome(){
       const inp=document.createElement('input');inp.className='inp';inp.value=p.name;
       const save=document.createElement('button');save.textContent=L('حفظ','Save');save.className='ren';
       d.innerHTML='';d.appendChild(inp);d.appendChild(save);inp.focus();inp.select();
-      save.onclick=()=>{placeEditOpen=false;const nn=inp.value.trim();if(nn&&nn!==p.name){p.name=nn;GN&&GN.savePlaces(JSON.stringify(pl));state.places=pl;try{renderMapPlaces()}catch(_){}}renderPlaces();renderArrow()};
+      save.onclick=()=>{placeEditOpen=false;const nn=inp.value.trim();if(nn&&nn!==p.name){preservePlaceTime(p);p.name=nn;GN&&GN.savePlaces(JSON.stringify(pl));state.places=pl;try{renderMapPlaces()}catch(_){}}renderPlaces();renderArrow()};
     };
     const del=document.createElement('button');del.textContent=L('حذف','Delete');
     del.onclick=()=>{pl.splice(i,1);GN&&GN.savePlaces(JSON.stringify(pl));state.places=pl;renderPlaces();renderArrow()};
@@ -571,7 +593,7 @@ $('btnAddPlace').onclick=()=>{
     nm=L('مكاني — ','My place — ')+pad(d.getHours())+':'+pad(d.getMinutes());
   }
   if(!myLoc){alert(L('بانتظار إشارة GPS… جرّب قرب نافذة أو في الخارج','Waiting for a GPS signal… try near a window or outdoors'));return}
-  const pl=state.places||[];pl.push({name:nm,lat:myLoc.lat,lng:myLoc.lng});
+  const pl=state.places||[];pl.push({name:nm,lat:myLoc.lat,lng:myLoc.lng,savedAt:Date.now()});
   GN&&GN.savePlaces(JSON.stringify(pl));state.places=pl;$('placeName').value='';renderPlaces();
 };
 /* 1.193 (Hilal's field report, 2026-11-27 12:43): «سجّل إشارة هنا» on the
@@ -1659,7 +1681,7 @@ function renderMapPlaces(){
     const el=document.createElement('div');el.className='pin';el.textContent='📍';
     const pop=new maplibregl.Popup({offset:20,closeButton:false,closeOnClick:true,maxWidth:'250px'});
     const dv=document.createElement('div');dv.className='pinPop';
-    dv.innerHTML='<div class="pinPopName">📍 '+p.name+'</div>';
+    dv.innerHTML='<div class="pinPopName">📍 '+p.name+'</div><div class="dim">'+placeSavedLabel(p)+'</div>';
     // 1.161 (Hilal): rename right here, at the pin — an inline editor in
     // the popup, saved by value-match exactly like the popup delete.
     const ren=document.createElement('button');ren.className='pinRen';ren.textContent=L('✎ تغيير الاسم','✎ Rename');
@@ -1677,7 +1699,7 @@ function renderMapPlaces(){
           const arr=(state.places||[]).slice();
           let idx=arr.findIndex(q=>q.name===p.name&&q.lat===p.lat&&q.lng===p.lng);
           if(idx<0)idx=arr.indexOf(p);
-          if(idx>=0){arr[idx]={name:nn,lat:p.lat,lng:p.lng,hidden:!!p.hidden};GN&&GN.savePlaces(JSON.stringify(arr));state.places=arr}
+          if(idx>=0){preservePlaceTime(p);arr[idx]={...p,name:nn,hidden:!!p.hidden};GN&&GN.savePlaces(JSON.stringify(arr));state.places=arr}
         }
         try{pop.remove()}catch(_){}
         try{renderMapPlaces()}catch(_){}
@@ -1697,7 +1719,7 @@ function renderMapPlaces(){
       const arr=(state.places||[]).slice();
       let idx=arr.findIndex(q=>q.name===p.name&&q.lat===p.lat&&q.lng===p.lng);
       if(idx<0)idx=arr.indexOf(p);
-      if(idx>=0)arr[idx]={name:p.name,lat:p.lat,lng:p.lng,hidden:true};
+      if(idx>=0)arr[idx]={...p,hidden:true};
       GN&&GN.savePlaces(JSON.stringify(arr));state.places=arr;
       try{pop.remove()}catch(_){}
       try{renderMapPlaces()}catch(_){}
@@ -1981,7 +2003,7 @@ function renderJourney(){
   if(!pl.length){nm.textContent=L('لا مكان مثبّت بعد','No pinned place yet');ds.textContent=L('ثبّت مكانك وسيظهر هنا','Pin your place and it will appear here');return}
   const p=pl[pl.length-1];
   nm.textContent='📍 '+p.name;
-  ds.textContent=myLoc?(fmtDist(hav(myLoc.lat,myLoc.lng,p.lat,p.lng))+L(' منك الآن — اضغط لبدء الرحلة',' from you now — tap to start the journey')):L('اضغط لبدء الرحلة على الخريطة','Tap to start the journey on the map');
+  ds.textContent=placeSavedLabel(p)+' • '+(myLoc?(fmtDist(hav(myLoc.lat,myLoc.lng,p.lat,p.lng))+L(' منك الآن — اضغط لبدء الرحلة',' from you now — tap to start the journey')):L('اضغط لبدء الرحلة على الخريطة','Tap to start the journey on the map'));
 }
 let searchedPlace=null; // 1.225: place found by name search (worldwide geocoding)
 let coordPlace=null; // 1.226: centre typed as coordinates (any place in the world)
@@ -2397,7 +2419,7 @@ $('btnPinHere').onclick=()=>{
   if(!myLoc){alert(L('بانتظار إشارة GPS…','Waiting for a GPS signal…'));return}
   const d=new Date();const pad=n=>(''+n).padStart(2,'0');
   const nm=L('مكاني — ','My place — ')+pad(d.getHours())+':'+pad(d.getMinutes());
-  const pl=state.places||[];pl.push({name:nm,lat:myLoc.lat,lng:myLoc.lng});
+  const pl=state.places||[];pl.push({name:nm,lat:myLoc.lat,lng:myLoc.lng,savedAt:d.getTime()});
   GN&&GN.savePlaces(JSON.stringify(pl));state.places=pl;
   renderPlaces();renderMapPlaces();
   const mkNew=mapMarkers[mapMarkers.length-1];
