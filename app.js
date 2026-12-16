@@ -92,7 +92,7 @@ function applyStaticLang(){
    1.143, so the exact-match walker missed it at every version bump and
    the footer never translated. The walker skips #appFooter (above) and
    footerPaint owns its text in both languages. */
-const APP_VERSION='1.264';
+const APP_VERSION='1.265';
 function footerPaint(){const f=$('appFooter');if(f)f.textContent=L('الحارس ','The Guardian ')+APP_VERSION+L(' — مشروع مجاني لكل إنسان، في كل بلد.',' — a free project for every human, in every country.')}
 function localizeStyle(st){
   if(uiLang!=='en'||!st)return st;
@@ -426,6 +426,7 @@ const jpEl=$('journeyPlace');if(jpEl)jpEl.onclick=()=>{const pl=state.places||[]
 $('homeArrowGlyph').onclick=()=>{if(startedOver){returnListOpen=true;renderReturnLists();return}const t=arrowTargetObj();if(t){openMapAt(t.lat,t.lng,t.kind);return}const p=nearestPlace();if(p)openMapAt(p.lat,p.lng);else openMap()};
 $('homeArrowText').onclick=()=>{if(startedOver){returnListOpen=true;renderReturnLists();return}const t=arrowTargetObj();if(t){openMapAt(t.lat,t.lng,t.kind);return}const p=nearestPlace();if(p)openMapAt(p.lat,p.lng);else openMap()};
 let headingUp=false,lastBearingApplied=null,courseFix=null,gpsCourse=null,gpsCourseTs=0;
+let mapGesturing=false; // 1.265: user pinch/pan/rotate in progress
 /* 1.255 (Hilal's correction: the fault is not the arrow, it is the
    MAP's slow response turning with it). The map judged by the GPS
    course for up to 25 s, ignoring his front meanwhile — after he
@@ -439,7 +440,22 @@ function effHeading(){const ph=phoneHeading();
     return gpsCourse}
   return ph}
 let azNative=null,azNativeTs=0;
-window.__onAz=a=>{if(isFinite(a)){azNative=+a;azNativeTs=Date.now();renderCompass();renderArrow();renderHomeArrow();applyHeadingUp();updatePtr()}};
+/* 1.265 (Hilal: the map hangs in zoom in/out). The azimuth sensor
+   pushes many times a second and every push ran five renderers plus
+   applyHeadingUp's setBearing — and setBearing (jumpTo) cancels any
+   camera animation in flight, so the +/- zoom ease and pinch zoom
+   kept being killed mid-gesture while the renderers saturated the
+   frame. Azimuth renders now coalesce into one rAF, and
+   applyHeadingUp never touches the bearing while the user is
+   gesturing or the map is zooming (below). */
+let azRenderPending=false;
+function scheduleAzRender(){
+  if(azRenderPending)return;
+  if(typeof requestAnimationFrame!=='function'){renderCompass();renderArrow();renderHomeArrow();applyHeadingUp();updatePtr();return}
+  azRenderPending=true;
+  requestAnimationFrame(()=>{azRenderPending=false;renderCompass();renderArrow();renderHomeArrow();applyHeadingUp();updatePtr()});
+}
+window.__onAz=a=>{if(isFinite(a)){azNative=+a;azNativeTs=Date.now();scheduleAzRender()}};
 function phoneHeading(){return (azNative!=null&&Date.now()-azNativeTs<3000)?azNative:heading}
 let calmBeyondSince=0,calmBeyondDir=0,bearingAnim=false,bearingAnimN=0,bearingStepTs=0;
 let mapGreenLock=false,smHeading=null,smHeadingTs=0,greenRelSince=0;
@@ -475,6 +491,11 @@ function applyHeadingUp(){if(!headingUp||!mapObj)return;
   if(smHeading==null){smHeading=raw;smHeadingTs=now}
   const dtSm=Math.min(0.5,Math.max(0.001,(now-smHeadingTs)/1000));smHeadingTs=now;
   smHeading=(smHeading+(((raw-smHeading+540)%360)-180)*(1-Math.exp(-dtSm/1.0))+360)%360;
+  /* 1.265: never setBearing during a user gesture or a zoom — it
+     cancels the zoom animation/gesture (the zoom hang). Retry on
+     the next frame; the gesture-end handlers also re-apply. */
+  if((typeof mapGesturing!=='undefined'&&mapGesturing)||(mapObj.isZooming&&mapObj.isZooming())){
+    applyHeadingUp._ts=now;bearingAnimN=0;bearingRetry();return}
   if(lastBearingApplied==null){lastBearingApplied=raw;applyHeadingUp._tbSm=null;applyHeadingUp._tbKey='';applyHeadingUp._ts=0;try{mapObj.easeTo({bearing:raw,duration:150})}catch(e){}return}
   /* 1.262 (Hilal's field report): near the pin the map did not rotate
      with the arrow to the arrow/pin direction smoothly. Causes: the
@@ -551,7 +572,7 @@ function applyHeadingUp(){if(!headingUp||!mapObj)return;
   try{if(mapObj.setBearing)mapObj.setBearing(lastBearingApplied);
       else mapObj.easeTo({bearing:lastBearingApplied,duration:120})}catch(e){}
   if(Math.abs(((desired-lastBearingApplied+540)%360)-180)>band)bearingRetry();else bearingAnimN=0}
-window.addEventListener('deviceorientation',e=>{if(e.alpha!=null){heading=360-e.alpha;renderArrow();renderHomeArrow();applyHeadingUp();renderCompass();updatePtr()}});
+window.addEventListener('deviceorientation',e=>{if(e.alpha!=null){heading=360-e.alpha;scheduleAzRender()}});
 
 /* ---------- SOS panels ---------- */
 let sosWasArmed=false;
@@ -1801,6 +1822,10 @@ function initMap(){
       mapObj.on('load',()=>{mapStyleOk=true;renderMapPlaces();renderMapUser()});
       mapObj.on('style.load',()=>{updateNav();renderMapUser()});
       mapObj.on('rotate',()=>{rotDart();updatePtr()});
+      /* 1.265: track real user gestures (originalEvent) so heading-up
+         bearing writes never fight pinch zoom/pan/rotate. */
+      ['movestart','zoomstart','rotatestart'].forEach(ev=>mapObj.on(ev,e=>{if(e&&e.originalEvent)mapGesturing=true}));
+      ['moveend','zoomend','rotateend'].forEach(ev=>mapObj.on(ev,()=>{if(mapGesturing){mapGesturing=false;applyHeadingUp()}}));
       // (1.100: the TEMP DIAGNOSTIC error box from the 1.81 blank-band
       // hunt was removed for good at Hilal's order — the hunt is over.)
 
@@ -1961,8 +1986,19 @@ function noteDispLoc(l){
     const done=dispStep(now);
     /* 1.262: the displayed position gliding changes the pin bearing
        near the pin; let the map bearing glide with it frame by frame
-       instead of waiting for the next azimuth call. */
-    if(mapObj&&mapUserMarker){renderMapUser();applyHeadingUp()}
+       instead of waiting for the next azimuth call.
+       1.265: but render only when the dot actually moved (>=0.25 m),
+       every 300 ms, or on arrival — GPS wander kept this rAF loop
+       rendering marker+halo+bearing every frame forever, starving
+       zoom gestures on his phone. */
+    if(mapObj&&mapUserMarker){
+      const lr=noteDispLoc._lr;
+      const moved=!lr||hav(lr.lat,lr.lng,dispLoc.lat,dispLoc.lng)>=0.25;
+      if(done||moved||now-(noteDispLoc._lrTs||0)>=300){
+        noteDispLoc._lr={lat:dispLoc.lat,lng:dispLoc.lng};noteDispLoc._lrTs=now;
+        renderMapUser();applyHeadingUp();
+      }
+    }
     if(done){dispAnim=false;return}
     requestAnimationFrame(tick);
   };
@@ -2039,6 +2075,22 @@ function updatePtr(){
   if(navTargetHidden()){ptrGreen=false;const hl=ptr.children&&ptr.children[0];if(hl)hl.className='mePtrLine'}
   const ploc=(typeof dispLoc!=='undefined'&&dispLoc)?dispLoc:myLoc;
   const tb=brg(ploc.lat,ploc.lng,navTarget.lat,navTarget.lng);
+  /* 1.265 (Hilal: after deviating the arrow takes time to turn
+     yellow; and parallel it sometimes yellows for a second or two).
+     Smoothed phone-front deviation (circular EMA tau 0.6 s): walking
+     azimuth swing averages out, a real sustained turn crosses 22 deg
+     in about a second — long before 2 m of lateral deviation at a
+     shallow angle (20 deg at walking pace needs ~4 s of lateral
+     travel, plus dispLoc glide lag). Computed before the arrival
+     freeze so a real near deviation also unfreezes promptly. */
+  {const ph0=phoneHeading();const now0=Date.now();
+   if(ph0!=null){
+     if(ptr._smPh==null){ptr._smPh=ph0;ptr._smPhTs=now0}
+     const dt0=Math.min(0.5,Math.max(0.001,(now0-(ptr._smPhTs||now0))/1000));ptr._smPhTs=now0;
+     ptr._smPh=(ptr._smPh+(((ph0-ptr._smPh+540)%360)-180)*(1-Math.exp(-dt0/0.6))+360)%360;
+   }
+   ptr._signedSmPh=ptr._smPh!=null?(((ptr._smPh-tb+540)%360)-180):null;
+   ptr._dSmPh=ptr._signedSmPh!=null?Math.abs(ptr._signedSmPh):null;}
   // 1.170: glide the pointer's rotation — at 1 s fixes near a pin, raw
   // bearing noise (metres of GPS wander against a few metres of range)
   // twitched the line every second (Hilal: "the line is more disturbed
@@ -2098,7 +2150,7 @@ function updatePtr(){
       const threshN=13+Math.min(12,Math.atan2(Math.max(accPtr,4),ddPtr)*180/Math.PI/4+Math.max(0,20-ddPtr)*0.5);
       const phN=phoneHeading();
       const chordLag=(gpsCourse!=null&&Date.now()-gpsCourseTs<2500&&phN!=null&&angDiff(phN,tb)<13);
-      if((dN>=threshN&&!chordLag)||(!ptrGreen&&(dN<=10||(phN!=null&&angDiff(phN,tb)<=10)))){nearLive=true;ptr._nearAlignSince=0}
+      if((dN>=threshN&&!chordLag)||(ptr._dSmPh!=null&&ptr._dSmPh>=20)||(!ptrGreen&&(dN<=10||(phN!=null&&angDiff(phN,tb)<=10)))){nearLive=true;ptr._nearAlignSince=0}
       else if(dN<=8&&ptrFrozenKey!==key&&ptrSmooth!=null&&
               angDiff((tb-mapObj.getBearing()+360)%360,(ptrSmooth+360)%360)>2){
         /* Returning from a near deviation: stay live while the glide
@@ -2237,12 +2289,40 @@ function updatePtr(){
            never re-anchored, so its lateral metres still accumulate. */
         if(d<=3&&(perp==null||Math.abs(perp)<2))
           ptrGreenLine={oLat:ploc.lat,oLng:ploc.lng,tLat:navTarget.lat,tLng:navTarget.lng};
-        if(d>=90){ptrGreen=false;ptrGreenLine=null;ptrCrossBlock=0;ptrChordHoldSince=0}
-        else if(perp!=null&&Math.abs(perp)>=2){ptrGreen=false;ptrCrossBlock=perp>0?1:-1;ptrChordHoldSince=0}
+        /* 1.265: fast yellow on a REAL deviation — smoothed front
+           >=22 deg sustained 700 ms (a turn he actually made), not
+           waiting for 2 m lateral. Parallel azimuth swing never
+           sustains it (EMA), and a lagging deviated course with a
+           parallel front does not trigger it (front, not course).
+           The 2 m lateral rule stands, but a perp spike while his
+           front is parallel is GPS wander pushing dispLoc across
+           the line for a second or two (the parallel yellow flash):
+           it yellows only if his smoothed front is also deviated
+           (>=12 deg), the spike is large (>=max(3.5 m, 0.35*acc)),
+           or >=2 m persists a full 2 s (real parallel-offset walk). */
+        const dSmPh=ptr._dSmPh;
+        if(dSmPh!=null&&dSmPh>=22){if(!ptr._devSince)ptr._devSince=Date.now()}
+        else if(dSmPh==null||dSmPh<18)ptr._devSince=0;
+        if(perp!=null&&Math.abs(perp)>=2){if(!ptr._perpSince)ptr._perpSince=Date.now()}
+        else if(perp==null||Math.abs(perp)<1.5)ptr._perpSince=0;
+        if(d>=90){ptrGreen=false;ptrGreenLine=null;ptrCrossBlock=0;ptrChordHoldSince=0;ptr._devSince=0;ptr._perpSince=0}
+        else if(ptr._devSince&&Date.now()-ptr._devSince>=700){
+          ptrGreen=false;ptrCrossBlock=ptr._signedSmPh>0?1:-1;ptr._headBlock=true;ptrChordHoldSince=0;ptr._devSince=0;ptr._perpSince=0}
+        else if(perp!=null&&Math.abs(perp)>=2&&
+                ((dSmPh!=null&&dSmPh>=12)||(dPh!=null&&dPh>=20)||Math.abs(perp)>=Math.max(3.5,accPtr*0.35)||
+                 (ptr._perpSince&&Date.now()-ptr._perpSince>=2000))){
+          ptrGreen=false;ptrCrossBlock=perp>0?1:-1;ptrChordHoldSince=0;ptr._perpSince=0}
       }else if(ptrCrossBlock&&ptrGreenLine){
         const perp=ptrCrossTrack(ploc);
-        if(perp==null||Math.abs(perp)<1||d<=3||(Math.abs(signedErr)>=2&&Math.sign(signedErr)!==ptrCrossBlock&&d<=10)){
-          ptrCrossBlock=0;ptrGreenLine=null}
+        /* 1.265: a heading-deviation yellow (perp still <1 m) stays
+           blocked while his front is plainly deviated (>15 deg), so a
+           parallel course cannot flash green back inside the turn;
+           lateral yellows clear by the 1.264 rules as before, and a
+           parallel course with front away still earns when no block
+           stands (walking witness, 1.263). */
+        if((perp==null||Math.abs(perp)<1||d<=3||(Math.abs(signedErr)>=2&&Math.sign(signedErr)!==ptrCrossBlock&&d<=10))&&
+           !(ptr._headBlock&&dPh!=null&&dPh>15)){
+          ptrCrossBlock=0;ptrGreenLine=null;ptr._headBlock=false}
       }
       /* 1.263 (Hilal's field report, screenshot: remaining 1.30 km,
          arrow up and pin up — visibly parallel — yet the line stayed
@@ -2265,7 +2345,7 @@ function updatePtr(){
          10 deg); the heading-based loss above is gone — only the
          2 m lateral deviation (or walking away) turns yellow. */
       if(!ptrGreen&&!ptrCrossBlock&&!ptrChordBlock&&(d<=10||(dPh!=null&&dPh<=10))){
-        ptrGreen=true;
+        ptrGreen=true;ptr._devSince=0;ptr._perpSince=0;
         ptrGreenLine={oLat:ploc.lat,oLng:ploc.lng,tLat:navTarget.lat,tLng:navTarget.lng};
         if(courseFresh&&dCourse>=15&&!ptrChordHoldSince)ptrChordHoldSince=Date.now()}}
     line.className=ptrGreen?'mePtrLine on':'mePtrLine';
@@ -2297,6 +2377,11 @@ function renderHalo(){
   const acc=(myLoc&&isFinite(myLoc.acc)&&myLoc.acc>0)?myLoc.acc:0;
   if(!acc||acc>1000){src.setData({type:'Feature',geometry:{type:'Polygon',coordinates:[[]]}});return}
   const c=(typeof dispLoc!=='undefined'&&dispLoc)?dispLoc:myLoc;
+  /* 1.265: setData re-tessellates the polygon; skip it while the
+     centre moved <0.5 m and accuracy is unchanged (zoom starvation). */
+  const hc=renderHalo._c;
+  if(hc&&Math.abs(hc.acc-acc)<0.5&&hav(hc.lat,hc.lng,c.lat,c.lng)<0.5)return;
+  renderHalo._c={lat:c.lat,lng:c.lng,acc:acc};
   const r=Math.max(8,acc),pts=[],clat=Math.cos(c.lat*Math.PI/180);
   for(let k=0;k<=48;k++){
     const t=k/48*2*Math.PI;
