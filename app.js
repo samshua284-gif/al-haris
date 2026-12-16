@@ -92,7 +92,7 @@ function applyStaticLang(){
    1.143, so the exact-match walker missed it at every version bump and
    the footer never translated. The walker skips #appFooter (above) and
    footerPaint owns its text in both languages. */
-const APP_VERSION='1.231';
+const APP_VERSION='1.232';
 function footerPaint(){const f=$('appFooter');if(f)f.textContent=L('الحارس ','The Guardian ')+APP_VERSION+L(' — مشروع مجاني لكل إنسان، في كل بلد.',' — a free project for every human, in every country.')}
 function localizeStyle(st){
   if(uiLang!=='en'||!st)return st;
@@ -2108,6 +2108,23 @@ function refreshPackEst(){
    (25/50/500 km). Preview ONLY: navTarget, myLoc and downloads are
    untouched. Travel by flyTo + cameraForBounds, never fitBounds
    (1.178: fitBounds settles unpainted on this WebView). */
+/* 1.232 (Hilal's order): previewing a downloaded pack marks its centre
+   with a medium WHITE dot so he sees the exact place he flew to; the
+   dot disappears when he presses «موقعي» to return to his own place.
+   Preview only — navTarget and myLoc are untouched. */
+let packPreviewMarker=null;
+function showPackPreviewDot(lat,lng){
+  if(!mapObj||typeof maplibregl==='undefined'||!isFinite(lat)||!isFinite(lng))return;
+  try{
+    if(packPreviewMarker){try{packPreviewMarker.remove()}catch(e){}packPreviewMarker=null}
+    const el=document.createElement('div');el.className='packDot';
+    packPreviewMarker=new maplibregl.Marker({element:el,anchor:'center'})
+      .setLngLat([lng,lat]).addTo(mapObj);
+  }catch(e){packPreviewMarker=null}
+}
+function hidePackPreviewDot(){
+  if(packPreviewMarker){try{packPreviewMarker.remove()}catch(e){}packPreviewMarker=null}
+}
 function packPreviewZoom(lat,radiusKm){
   const r=Math.max(1,radiusKm||25);
   const dLat=r/111.32;
@@ -2127,6 +2144,7 @@ function previewPack(pk){
         const cam=mapObj.cameraForBounds([[pk.lng-b.dLng,pk.lat-b.dLat],[pk.lng+b.dLng,pk.lat+b.dLat]],{padding:40});
         if(cam&&isFinite(cam.zoom))zoom=Math.max(7,Math.min(14,cam.zoom));
       }catch(e){}
+      showPackPreviewDot(pk.lat,pk.lng);
       try{mapObj.flyTo({center:[pk.lng,pk.lat],zoom:zoom})}catch(e){}
       try{mapObj.once('moveend',()=>{try{mapObj.triggerRepaint()}catch(e){}})}catch(e){}
       healMapSoon();
@@ -2287,6 +2305,7 @@ $('btnLayerRoads').onclick=()=>setMapLayer(false);
 $('btnLayerSat').onclick=()=>setMapLayer(true);
 $('btnHeadingUp').onclick=()=>{headingUp=!headingUp;$('btnHeadingUp').classList.toggle('gold',headingUp);lastBearingApplied=null;if(headingUp){applyHeadingUp()}else if(mapObj){try{mapObj.easeTo({bearing:0,duration:300})}catch(e){}}};
 $('btnMyLoc').onclick=()=>{
+  hidePackPreviewDot(); // 1.232: returning to my place ends the pack preview dot
   if(!myLoc){if(GN&&GN.requestLocation)GN.requestLocation();alert(L('لا إشارة GPS بعد: امنح التطبيق إذن الموقع وفعّل GPS ثم انتظر ثوانٍ.','No GPS signal yet: grant the app location permission, turn on GPS, then wait a few seconds.'));return}
   if(mapObj)mapObj.flyTo({center:[myLoc.lng,myLoc.lat],zoom:Math.max(mapObj.getZoom(),12)});
 };
