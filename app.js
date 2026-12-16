@@ -92,7 +92,7 @@ function applyStaticLang(){
    1.143, so the exact-match walker missed it at every version bump and
    the footer never translated. The walker skips #appFooter (above) and
    footerPaint owns its text in both languages. */
-const APP_VERSION='1.253';
+const APP_VERSION='1.254';
 function footerPaint(){const f=$('appFooter');if(f)f.textContent=L('الحارس ','The Guardian ')+APP_VERSION+L(' — مشروع مجاني لكل إنسان، في كل بلد.',' — a free project for every human, in every country.')}
 function localizeStyle(st){
   if(uiLang!=='en'||!st)return st;
@@ -1876,9 +1876,15 @@ function angDiff(a,b){return Math.abs(((a-b+540)%360)-180)}
 /* 1.166: the colour judges by a FRESH course only (<=8 s). effHeading
    keeps a walking course "fresh" for 25 s, so after Hilal stopped and
    turned in place the colour lagged seconds behind him; the phone's
-   front answers immediately when he is still. */
+   front answers immediately when he is still.
+   1.254 (Hilal's order: faster colour response both ways): the course
+   itself refreshes only every >=6 m walked, so an 8 s course window
+   froze the colour between refreshes while he turned or deviated.
+   The course now rules only while truly fresh (2.5 s); after that the
+   phone's front — pushed by the azimuth sensor many times a second —
+   answers at once, yellow->green and green->yellow alike. */
 function ptrHeading(){
-  if(gpsCourse!=null&&Date.now()-gpsCourseTs<8000)return gpsCourse;
+  if(gpsCourse!=null&&Date.now()-gpsCourseTs<2500)return gpsCourse;
   return phoneHeading();
 }
 let ptrGreen=false;
@@ -1953,16 +1959,18 @@ function updatePtr(){
   }
   // 1.165 (Hilal): the pointer's line carries his alignment signal — when
   // HIS heading (GPS course while walking, the phone's front while still)
-  // runs straight at the target (within 18 deg) the line turns GLOWING
-  // GREEN; deviating past 26 deg returns it to yellow. The band between
-  // is a dead zone so the colour never flickers on the boundary. The
-  // blue arrowhead stays blue, as he drew it.
+  // runs straight at the target the line turns GLOWING GREEN; deviating
+  // returns it to yellow. The band between is a dead zone so the colour
+  // never flickers on the boundary. The blue arrowhead stays blue, as
+  // he drew it. 1.254 (his order: faster both ways): band narrowed
+  // 18/26 -> 21/25 deg, so green arrives sooner when he aligns and
+  // yellow sooner when he deviates, still flicker-free.
   const line=ptr.children&&ptr.children[0];
   if(line){
     const eh=ptrHeading();
     if(navTargetHidden())ptrGreen=false; // 1.252: no green for a hidden pin
     else if(eh==null)ptrGreen=false;
-    else{const d=angDiff(eh,tb);if(!ptrGreen&&d<=18)ptrGreen=true;else if(ptrGreen&&d>=26)ptrGreen=false}
+    else{const d=angDiff(eh,tb);if(!ptrGreen&&d<=21)ptrGreen=true;else if(ptrGreen&&d>=25)ptrGreen=false}
     line.className=ptrGreen?'mePtrLine on':'mePtrLine';
   }
 }
