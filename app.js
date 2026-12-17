@@ -96,7 +96,7 @@ function applyStaticLang(){
    1.143, so the exact-match walker missed it at every version bump and
    the footer never translated. The walker skips #appFooter (above) and
    footerPaint owns its text in both languages. */
-const APP_VERSION='1.294';
+const APP_VERSION='1.295';
 function footerPaint(){const f=$('appFooter');if(f)f.textContent=L('الحارس ','The Guardian ')+APP_VERSION+L(' — مشروع مجاني لكل إنسان، في كل بلد.',' — a free project for every human, in every country.')}
 function localizeStyle(st){
   if(uiLang!=='en'||!st)return st;
@@ -1564,10 +1564,20 @@ function getCamelGaitPhase(index) {
 
 /* ---------- endless caravan animation ---------- */
 
+let _caravanFrozenPainted=false;
 function caravanLoop(ts) {
 
   requestAnimationFrame(caravanLoop);
 
+  /* 1.295 (Hilal: tap response slow everywhere — roads/satellite,
+     home, all buttons/tabs): the caravan wrote transforms for
+     8 camels + shadows + footprints on EVERY frame even while the
+     home page was hidden behind the map, competing with every tap
+     and with the map itself. Off the home page (or app hidden) it
+     now writes nothing; returning home resumes in the same frame
+     (dt is capped, so no jump). Frozen motion paints once, then
+     also writes nothing until motion resumes. */
+  if (curPage!=='home' || document.hidden) { lastTs=ts; return; }
   if (!camelEls.length) return;
 
   const dt = Math.min(
@@ -1578,6 +1588,8 @@ function caravanLoop(ts) {
   lastTs = ts;
 
   const on = motionWanted();
+  if (!on && _caravanFrozenPainted) return;
+  _caravanFrozenPainted=!on;
 
   updateCamelGait(dt, on);
 
@@ -3248,7 +3260,21 @@ function refreshPackEstThrottled(){
   _packEstAt=now;_packEstLoc=myLoc?{lat:myLoc.lat,lng:myLoc.lng}:null;
   refreshPackEst();
 }
+/* 1.295 (Hilal's own suspicion, proven in code: pack size): packInfo
+   is a SYNCHRONOUS bridge call stat-checking every tile of the pack
+   — ~47k files for the new 500 km quality — on the UI thread, and
+   it ran inside the tap handler (radius/centre/language/move-end),
+   so the tap itself waited for the scan. The estimate now paints
+   after the tap's frame, coalesced: the button responds at once,
+   the numbers follow a frame later. */
+let _packEstQueued=false;
 function refreshPackEst(){
+  if(_packEstQueued)return;_packEstQueued=true;
+  const run=()=>{_packEstQueued=false;refreshPackEstNow()};
+  if(typeof requestAnimationFrame==='function')requestAnimationFrame(()=>setTimeout(run,0));
+  else setTimeout(run,0);
+}
+function refreshPackEstNow(){
   if(!GN||!GN.packInfo)return;
   const c=packCenterCoords();
   if(!c){
@@ -3551,7 +3577,20 @@ function updatePackButtons(){
   const delC=$('btnDelCoords');if(delC)delC.classList.toggle('hidden',!coordPlace||packDownloading); // 1.245
   const delS=$('btnDelSearch');if(delS)delS.classList.toggle('hidden',!(searchedPlace||lastSearchQuery)||packDownloading); // 1.245
 }
+/* 1.295: during a big pack download progress arrived every 10 tiles
+   (dozens of JS calls a second at parallel speed), each rewriting
+   DOM + buttons and starving taps app-wide. Coalesce to at most
+   one paint per 200 ms, latest value wins; the final tile and
+   __onPackDone always paint at once. */
+let _packProgAt=0,_packProgPending=null,_packProgTimer=null;
 window.__onPackProgress=p=>{
+  const _now=Date.now();
+  if(p&&p.total&&p.done<p.total&&_now-_packProgAt<200){
+    _packProgPending=p;
+    if(!_packProgTimer)_packProgTimer=setTimeout(()=>{_packProgTimer=null;const q=_packProgPending;_packProgPending=null;if(q)window.__onPackProgress(q)},200-(_now-_packProgAt));
+    return;
+  }
+  _packProgAt=_now;_packProgPending=null;
   if(packJobRefresh){
     $('updProgWrap').classList.remove('hidden');
     const pctU=p.total?Math.round(p.done/p.total*100):0;
@@ -3577,6 +3616,7 @@ window.__onPackProgress=p=>{
   updatePackButtons();
 };
 window.__onPackDone=r=>{
+  if(_packProgTimer){clearTimeout(_packProgTimer);_packProgTimer=null}_packProgPending=null;
   packDownloading=false;packJobKey='';
   $('btnDownloadPack').disabled=false;
   const PT=packJobRefresh?$('updProgTxt'):$('packProgTxt');

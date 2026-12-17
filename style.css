@@ -1,4 +1,6 @@
 *{box-sizing:border-box;margin:0;padding:0}
+/* 1.295 (Hilal: faster tap response on every button/tab): no double-tap-zoom wait on any tappable element */
+button,.tab,[role=button],a,input,select,label{touch-action:manipulation}
 @property --a{syntax:'<angle>';initial-value:0deg;inherits:false}
 html{direction:rtl}
 body{background:#04060d;color:#e9eef7;font-family:system-ui,'Segoe UI',Tahoma,sans-serif;padding:12px 12px 34px;-webkit-tap-highlight-color:transparent;position:relative}
