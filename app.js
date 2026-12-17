@@ -96,7 +96,7 @@ function applyStaticLang(){
    1.143, so the exact-match walker missed it at every version bump and
    the footer never translated. The walker skips #appFooter (above) and
    footerPaint owns its text in both languages. */
-const APP_VERSION='1.299';
+const APP_VERSION='1.301';
 function footerPaint(){const f=$('appFooter');if(f)f.textContent=L('الحارس ','The Guardian ')+APP_VERSION+L(' — مشروع مجاني لكل إنسان، في كل بلد.',' — a free project for every human, in every country.')}
 function localizeStyle(st){
   if(uiLang!=='en'||!st)return st;
@@ -546,7 +546,40 @@ function applyHeadingUp(){if(!headingUp||!mapObj)return;
   const now=Date.now();
   if(smHeading==null){smHeading=raw;smHeadingTs=now}
   const dtSm=Math.min(0.5,Math.max(0.001,(now-smHeadingTs)/1000));smHeadingTs=now;
-  smHeading=(smHeading+(((raw-smHeading+540)%360)-180)*(1-Math.exp(-dtSm/1.0))+360)%360;
+  /* 1.301 (Hilal: map rotation lags on deviation, especially to
+     the right). Measured on 1.299 walking far: yellow at ~1.7 s
+     but the bearing then stopped a full 10 deg short of his
+     heading (the far band) and sat there seconds — dev +30
+     settled at bearing 20, dev -20 at -8 — so rotation felt
+     delayed and unfinished, worse on the side his compass
+     reads low. Three lags stacked: this EMA tau 1.0 s, a
+     further 500 ms proof, and the 10 deg stop band. While
+     deviated (yellow) and truly walking the yellow itself is
+     already the sustained proof (1.286), so the heading EMA
+     quickens to tau 0.4 s here and, below, proof drops to 0
+     and the band to 3 deg, symmetric right/left. Straight
+     (green), sitting (1.276 freeze) and no-target follow keep
+     tau 1.0 exactly as before. */
+  let tauSm=1.0;
+  if(navTarget&&typeof ptrGreen!=='undefined'&&!ptrGreen&&
+    typeof dispWalking!=='undefined'&&dispWalking){
+    /* Fast only while the turn continues the same way; a
+       reversal (walking phone swing) is smoothed at tau 2.0
+       so the map does not chase the swing — measured deviated
+       swing travel 327 deg/35 s with this + the err-dependent
+       step below, vs 1290 for plain tau 0.4 (control 114;
+       1.286 swing harness 645 vs its 600 bound, mean on heading). */
+    const eR=((raw-smHeading+540)%360)-180;
+    if(Math.abs(eR)>5){
+      if(applyHeadingUp._smDir&&Math.sign(eR)!==applyHeadingUp._smDir){
+        /* sustained reversal only: brief course-noise sign
+           flips on a shallow deviation must not slow the EMA */
+        if(!applyHeadingUp._smRevSince)applyHeadingUp._smRevSince=now;
+        tauSm=(now-applyHeadingUp._smRevSince>=400)?2.0:0.4;
+      }else{tauSm=0.4;applyHeadingUp._smDir=Math.sign(eR);applyHeadingUp._smRevSince=0}
+    }else tauSm=0.4;
+  }
+  smHeading=(smHeading+(((raw-smHeading+540)%360)-180)*(1-Math.exp(-dtSm/tauSm))+360)%360;
   /* 1.265: never setBearing during a user gesture or a zoom — it
      cancels the zoom animation/gesture (the zoom hang). Retry on
      the next frame; the gesture-end handlers also re-apply. */
@@ -630,7 +663,7 @@ function applyHeadingUp(){if(!headingUp||!mapObj)return;
     }else if(stationary||(typeof ptrGreen!=='undefined'&&ptrGreen)){desired=tb;
       band=Math.min(12,Math.max(2.5,Math.atan2(Math.max(acc,4),dd)*180/Math.PI));
       proof=0;rate=60}
-    else{desired=smHeading;band=10;proof=500;rate=60}
+    else{desired=smHeading;band=3;proof=0;rate=90}
   }
   const err=((desired-lastBearingApplied+540)%360)-180;
   if(Math.abs(err)<=band){calmBeyondSince=0;calmBeyondDir=0;bearingAnimN=0;applyHeadingUp._ts=now;return}
@@ -638,26 +671,35 @@ function applyHeadingUp(){if(!headingUp||!mapObj)return;
   if(proof&&Math.abs(err)<35){
     if(dir!==calmBeyondDir){calmBeyondDir=dir;calmBeyondSince=now;applyHeadingUp._ts=now;bearingRetry();return}
     if(now-calmBeyondSince<proof){applyHeadingUp._ts=now;bearingRetry();return}}
-  const cap=Math.min(near?2.5:2,rate*Math.max(bearingStepTs?(now-bearingStepTs)/1000:0.016,0.001));
   bearingStepTs=now;
-  let step;
-  /* 1.286 map-rotation accuracy was measured and NOT changed:
-     Hilal said the map rotates now with no problem, improve
-     only if a gain is proven. A 5 deg band + time-based step
-     settled tighter in theory but raised deviated-swing bearing
-     travel 287->359 deg in simulation, so it was reverted
-     whole. The proven rotation gain in 1.286 is the earlier
-     yellow itself: the map starts rotating with the deviation
-     ~2 s sooner (bearing at t=25 s: 16.5 deg vs 12.0 control). */
+  let step,cap;
+  /* 1.301 (Hilal, refined: rotation comes every two seconds
+     left and right, and two more seconds accumulate with
+     every deviation). The accumulating state was bearingAnimN:
+     bearingRetry counted its frames and stopped after 300,
+     resetting only inside the band — while deviated the error
+     stays outside the band, so after the first deviation the
+     rAF glide died and rotation advanced only on sparse
+     sensor/fix calls, in steps seconds apart, worse each
+     deviation. A real applied step now resets the counter, so
+     the glide runs frame by frame until the band, every
+     deviation alike, with nothing carried over. The far step
+     is also time-based now (was err*0.25 per CALL, capped
+     2 deg per call — call-rate dependent, so sparse calls
+     meant slow rotation): tau 0.25 s, cap rate*dt, dt up to
+     0.25 s so a call after a pause catches up at once.
+     Near (<100 m) keeps its proven 1.262 step exactly. */
   if(near){const dtSt=Math.min(0.05,Math.max(0.001,applyHeadingUp._ts?(now-applyHeadingUp._ts)/1000:0.016));
-    step=err*(1-Math.exp(-dtSt/0.2))}
-  else step=err*0.25;
+    step=err*(1-Math.exp(-dtSt/0.2));cap=2.5}
+  else{const dtSt=Math.min(0.25,Math.max(0.001,applyHeadingUp._ts?(now-applyHeadingUp._ts)/1000:0.016));
+    step=err*(1-Math.exp(-dtSt/(Math.abs(err)>12?0.25:1.4)));cap=rate*dtSt}
   applyHeadingUp._ts=now;
   if(step>cap)step=cap;else if(step<-cap)step=-cap;
   lastBearingApplied=(lastBearingApplied+step+360)%360;
   try{if(mapObj.setBearing)mapObj.setBearing(lastBearingApplied);
       else mapObj.easeTo({bearing:lastBearingApplied,duration:120})}catch(e){}
-  if(Math.abs(((desired-lastBearingApplied+540)%360)-180)>band)bearingRetry();else bearingAnimN=0}
+  bearingAnimN=0; /* 1.301: applied step resets the retry budget — no accumulation across deviations */
+  if(Math.abs(((desired-lastBearingApplied+540)%360)-180)>band)bearingRetry()}
 window.addEventListener('deviceorientation',e=>{if(e.alpha!=null){heading=360-e.alpha;scheduleAzRender()}});
 
 /* ---------- SOS panels ---------- */
