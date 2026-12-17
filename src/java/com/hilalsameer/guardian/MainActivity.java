@@ -1786,28 +1786,34 @@ public class MainActivity extends Activity {
         return keep;
     }
 
-    /* Smart taper for the 500 km pack: full detail near the centre, coarser far away. */
+    /* 1.291 (Hilal's order): high quality (sat z14-15) reaches 50 km in
+       both the 50 km and 500 km packs; medium quality (sat z11-13) reaches
+       300 km in the 500 km pack. Measured around Sanaa with the app's own
+       estimate (vec 30 KB / sat 14 KB per tile): 50 km pack 55 -> 169 MB,
+       500 km pack 150 -> 745 MB (43,821 tiles); around Adam 59 -> 183 MB
+       and 168 -> 809 MB. The estimate shown before download declares the
+       real size, and shared tiles are never re-downloaded. */
     static double radiusForZ(int radiusKm, int z) {
-        if (radiusKm >= 500) return z <= 10 ? 500 : (z <= 12 ? 150 : 50);
+        if (radiusKm >= 500) return z <= 10 ? 500 : 300;
         return radiusKm;
     }
 
-    /* Vector taper: z14 street detail only near the centre, z13 a bit wider. */
+    /* Vector taper follows the same tiers: street detail z14 to 50 km,
+       z13 to 150 km, z11-12 medium detail to 300 km. */
     static double radiusForZVec(int radiusKm, int z) {
-        if (z >= 14) return Math.min(radiusKm, 30);
-        if (z == 13) return Math.min(radiusKm, 60);
-        if (z >= 11) return Math.min(radiusKm, 150);
+        if (z >= 14) return Math.min(radiusKm, 50);
+        if (z == 13) return Math.min(radiusKm, 150);
+        if (z >= 11) return Math.min(radiusKm, 300);
         return radiusKm;
     }
 
-    /* Satellite depth: full pack radius to z13, then street-level detail near the centre —
-       z14 within 25 km, z15 within 10 km — so deep zoom stays readable (1.33).
+    /* Satellite depth: medium z11-13 to 300 km in the 500 km pack (full
+       radius in smaller packs), high z14-15 to 50 km.
        1.123: building-level detail z16-18 within 2 km of the centre — Esri serves
        native imagery there (measured ~2.3x the detail of an upscaled parent). */
     static double radiusForZSAT(int radiusKm, int z) {
-        if (z == 14) return Math.min(radiusKm, 25);
-        if (z == 15) return Math.min(radiusKm, 10);
         if (z >= 16) return Math.min(radiusKm, 2);
+        if (z >= 14) return Math.min(radiusKm, 50);
         return radiusForZ(radiusKm, z);
     }
 
