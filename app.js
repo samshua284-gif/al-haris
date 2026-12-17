@@ -96,7 +96,7 @@ function applyStaticLang(){
    1.143, so the exact-match walker missed it at every version bump and
    the footer never translated. The walker skips #appFooter (above) and
    footerPaint owns its text in both languages. */
-const APP_VERSION='1.304';
+const APP_VERSION='1.305';
 function footerPaint(){const f=$('appFooter');if(f)f.textContent=L('الحارس ','The Guardian ')+APP_VERSION+L(' — مشروع مجاني لكل إنسان، في كل بلد.',' — a free project for every human, in every country.')}
 function localizeStyle(st){
   if(uiLang!=='en'||!st)return st;
@@ -542,7 +542,18 @@ function bearingRetry(){if(bearingAnim||typeof requestAnimationFrame!=='function
    glides it back to pin-up. No target / hidden pin: damped
    smoothed-heading follow, no lock (1.252 rule carries over). */
 function applyHeadingUp(){if(!headingUp||!mapObj)return;
-  const raw=effHeading();if(raw==null)return;
+  /* 1.305 (Hilal defined the solution himself, literal):
+     «الخريطة تدور مع مقدمة الهاتف والسهم يشير إلى اتجاه
+     الدبوس عكس دوران الخريطة — هذا هو الحل». So with a
+     target armed the map bearing IS the phone front,
+     immediately — no travel-witness lag, no corridor lock,
+     no sitting freeze, no deviation-number mediation. The
+     arrow (updatePtr) aims at the pin bearing against the
+     live map bearing in the same frame, counter-rotating
+     exactly as the map turns. A light tau 0.12 s smoothing
+     only removes sensor jitter; it is not a lag. */
+  const phoneFront=!!(navTarget&&typeof navTargetHidden==='function'&&!navTargetHidden()&&phoneHeading()!=null);
+  const raw=phoneFront?phoneHeading():effHeading();if(raw==null)return;
   const now=Date.now();
   if(smHeading==null){smHeading=raw;smHeadingTs=now}
   const dtSm=Math.min(0.5,Math.max(0.001,(now-smHeadingTs)/1000));smHeadingTs=now;
@@ -560,8 +571,8 @@ function applyHeadingUp(){if(!headingUp||!mapObj)return;
      and the band to 3 deg, symmetric right/left. Straight
      (green), sitting (1.276 freeze) and no-target follow keep
      tau 1.0 exactly as before. */
-  let tauSm=1.0;
-  if(navTarget&&typeof ptrGreen!=='undefined'&&!ptrGreen&&
+  let tauSm=phoneFront?0.12:1.0;
+  if(!phoneFront&&navTarget&&typeof ptrGreen!=='undefined'&&!ptrGreen&&
     typeof dispWalking!=='undefined'&&dispWalking){
     /* Fast only while the turn continues the same way; a
        reversal (walking phone swing) is smoothed at tau 2.0
@@ -673,6 +684,9 @@ function applyHeadingUp(){if(!headingUp||!mapObj)return;
       proof=0;rate=60}
     else{desired=tb+(typeof ptrDevSigned==='undefined'?(((smHeading-tb+540)%360)-180):(ptrDevSigned||0));band=3;proof=0;rate=60}
   }
+  if(phoneFront&&navTarget&&myLoc&&!navTargetHidden()){
+    desired=smHeading;band=0.5;proof=0;rate=360; /* 1.305 literal phone front */
+  }
   const err=((desired-lastBearingApplied+540)%360)-180;
   if(Math.abs(err)<=band){calmBeyondSince=0;calmBeyondDir=0;bearingAnimN=0;applyHeadingUp._ts=now;return}
   const dir=err>0?1:-1;
@@ -697,7 +711,9 @@ function applyHeadingUp(){if(!headingUp||!mapObj)return;
      meant slow rotation): tau 0.25 s, cap rate*dt, dt up to
      0.25 s so a call after a pause catches up at once.
      Near (<100 m) keeps its proven 1.262 step exactly. */
-  if(near){const dtSt=Math.min(0.05,Math.max(0.001,applyHeadingUp._ts?(now-applyHeadingUp._ts)/1000:0.016));
+  if(phoneFront){const dtSt=Math.min(0.25,Math.max(0.001,applyHeadingUp._ts?(now-applyHeadingUp._ts)/1000:0.016));
+    step=err*(1-Math.exp(-dtSt/0.08));cap=360*dtSt} /* 1.305 immediate, no tail creep */
+  else if(near){const dtSt=Math.min(0.05,Math.max(0.001,applyHeadingUp._ts?(now-applyHeadingUp._ts)/1000:0.016));
     step=err*(1-Math.exp(-dtSt/0.2));cap=2.5}
   else{const dtSt=Math.min(0.25,Math.max(0.001,applyHeadingUp._ts?(now-applyHeadingUp._ts)/1000:0.016));
     step=err*(1-Math.exp(-dtSt/(Math.abs(err)>12?0.25:1.4)));cap=rate*dtSt}
@@ -3191,12 +3207,11 @@ function updatePtr(){
      swing it to the phone front (measured 29 deg of arrow travel
      on a straight walk in the control). Sitting beyond the dropout
      grace returns the phone-front aim exactly as 1.277. */
-  const lockAim=(ptr._corrActive&&ptrLockBrg!=null)?ptrLockBrg:null;
+  const lockAim=null; /* 1.305: arrow aims at the pin, never the corridor line */
   /* 1.302: sitting aim only when truly stationary — a walking-
      detector dropout mid-walk swung the arrow to the phone front
      (29 deg of travel on a straight walk, measured control). */
-  const sitAim=(lockAim==null&&(typeof dispWalking!=='undefined'&&!dispWalking)&&
-    !(ptr._corrWalkTs&&Date.now()-ptr._corrWalkTs<2500)&&ptr._smPh!=null)?ptr._smPh:null;
+  const sitAim=null; /* 1.305: sitting too — map turns with phone front, arrow counter-rotates to the pin */
   // 1.238 (Hilal's report, 2026-12-16: two days earlier the arrow came
   // out with the dot near him): when the FIRST fix for a target already
   // lies inside R — or a new target is armed inside R — the freeze
@@ -3241,7 +3256,7 @@ function updatePtr(){
      glide let the map rotate first and the arrow swing back
      seconds later, the counter-rotation Hilal saw, exaggerated
      beyond a small deviation. Near/sitting keep their glide. */
-  if(ptrSmooth==null||(sitAim==null&&ddPtr>=25&&(typeof dispWalking!=='undefined'&&dispWalking)))ptrSmooth=raw;
+  if(ptrSmooth==null||ddPtr>12)ptrSmooth=raw; /* 1.305: arrow counter-rotates same frame, no glide lag */
   else{
     ptrErr=((raw-ptrSmooth+540)%360)-180;
     let tau=ddPtr<=12?(Math.abs(ptrErr)>45?0.25:0.9):(ddPtr<25?0.35:0.4); // 1.264: <=12 m re-aim slow vs wander, fast reflection
