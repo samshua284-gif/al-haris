@@ -96,7 +96,7 @@ function applyStaticLang(){
    1.143, so the exact-match walker missed it at every version bump and
    the footer never translated. The walker skips #appFooter (above) and
    footerPaint owns its text in both languages. */
-const APP_VERSION='1.306';
+const APP_VERSION='1.307';
 function footerPaint(){const f=$('appFooter');if(f)f.textContent=L('الحارس ','The Guardian ')+APP_VERSION+L(' — مشروع مجاني لكل إنسان، في كل بلد.',' — a free project for every human, in every country.')}
 function localizeStyle(st){
   if(uiLang!=='en'||!st)return st;
@@ -511,7 +511,48 @@ function scheduleAzRender(){
   azRenderPending=true;
   requestAnimationFrame(paint);
 }
-window.__onAz=a=>{if(isFinite(a)){azNative=+a;azNativeTs=Date.now();scheduleAzRender()}};
+/* 1.307 (Hilal's video: sitting, phone not moving, the map
+   rotates by itself — compass slews 80 -> 216 -> 86 -> 216 deg
+   over seconds, ~55-75 deg/s, then settles; magnetic disturbance
+   in the rotation-vector fusion, not a real turn, and no
+   smoothing can tell it from one). Witness: the game rotation
+   vector (gyro+accelerometer, NO magnetometer) pushed natively
+   as __onGameAz. It only ever proves RELATIVE rotation. The
+   accepted heading may move only as far as the phone truly
+   rotated since the anchor (anchor compass + game delta),
+   plus a 6 deg tolerance for sensor disagreement; a magnetic
+   slew with the phone still is capped at that 6 deg and returns
+   when the compass does. A real turn sitting or walking moves
+   the game azimuth with the compass, so Hilal's rule stands
+   untouched: map with the phone front, arrow to the pin counter
+   to it. Re-anchor only on a compass stable 1.5 s within 3 deg
+   of allowed (legitimate drift). GPS course is NOT a re-anchor
+   witness: a noisy 6 m chord can momentarily agree with the
+   disturbed compass and would re-anchor onto the disturbance
+   (measured in simulation). No game sensor: old raw
+   behaviour, nothing worse. */
+/*1307 gate start*/
+let gameAz=null,gameAzTs=0,headAnchor=null,gameAnchor=null,gatedHeading=null,headStableVal=null,headStableSince=0;
+function signedDiff(a,b){return ((a-b+540)%360)-180}
+window.__onGameAz=g=>{if(!isFinite(g))return;const now=Date.now();
+  if(gameAzTs&&now-gameAzTs>3000&&gatedHeading!=null){headAnchor=gatedHeading;gameAnchor=+g;headStableVal=null}
+  gameAz=+g;gameAzTs=now;
+  if(headAnchor==null&&gatedHeading!=null){headAnchor=gatedHeading;gameAnchor=gameAz}};
+window.__onAz=a=>{if(!isFinite(a))return;const now=Date.now();let use=+a;
+  if(gameAz!=null&&now-gameAzTs<3000){
+    if(headAnchor==null||gatedHeading==null){headAnchor=use;gameAnchor=gameAz;gatedHeading=use}
+    else{
+      const allowed=headAnchor+signedDiff(gameAz,gameAnchor);
+      const diff=signedDiff(use,allowed);
+      if(headStableVal==null||Math.abs(signedDiff(use,headStableVal))>2){headStableVal=use;headStableSince=now}
+      if(Math.abs(diff)<=6){gatedHeading=use;
+        if(Math.abs(diff)<=3&&now-headStableSince>=1500){headAnchor=use;gameAnchor=gameAz}}
+      else gatedHeading=(allowed+6*Math.sign(diff)+360)%360;
+      use=gatedHeading;
+    }
+  }else gatedHeading=use;
+  azNative=use;azNativeTs=now;scheduleAzRender()};
+/*1307 gate end*/
 function phoneHeading(){return (azNative!=null&&Date.now()-azNativeTs<3000)?azNative:heading}
 let calmBeyondSince=0,calmBeyondDir=0,bearingAnim=false,bearingAnimN=0,bearingStepTs=0;
 let smHeading=null,smHeadingTs=0;

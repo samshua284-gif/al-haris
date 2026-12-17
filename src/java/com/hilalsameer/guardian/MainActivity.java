@@ -289,7 +289,9 @@ public class MainActivity extends Activity {
        deviceorientation for the dial and both return arrows. */
     private SensorManager smgr;
     private Sensor rotSensor;
+    private Sensor gameSensor; /* 1.307: game rotation vector (no magnetometer) — relative-rotation witness */
     private float lastAz = -1f;
+    private float lastGameAz = -1f;
     private final float[] rotMat = new float[9];
     private final float[] remapped = new float[9];
     private final float[] orient = new float[3];
@@ -311,10 +313,18 @@ public class MainActivity extends Activity {
                 az = (float) Math.toDegrees(orient[0]);
             }
             if (az < 0) az += 360f;
-            if (lastAz >= 0) { float d = Math.abs(az - lastAz); if (d > 180) d = 360 - d; if (d < 1f) return; }
-            lastAz = az;
+            boolean isGame = e.sensor.getType() == Sensor.TYPE_GAME_ROTATION_VECTOR;
+            if (isGame) {
+                if (lastGameAz >= 0) { float d = Math.abs(az - lastGameAz); if (d > 180) d = 360 - d; if (d < 0.5f) return; }
+                lastGameAz = az;
+            } else {
+                if (lastAz >= 0) { float d = Math.abs(az - lastAz); if (d > 180) d = 360 - d; if (d < 1f) return; }
+                lastAz = az;
+            }
             if (web == null) return;
-            final String js = "window.__onAz&&window.__onAz(" + az + ")";
+            final String js = isGame
+                ? "window.__onGameAz&&window.__onGameAz(" + az + ")"
+                : "window.__onAz&&window.__onAz(" + az + ")";
             web.post(() -> web.evaluateJavascript(js, null));
         }
         @Override public void onAccuracyChanged(Sensor s, int a) {}
@@ -331,8 +341,10 @@ public class MainActivity extends Activity {
                 smgr = (SensorManager) getSystemService(Context.SENSOR_SERVICE);
                 rotSensor = smgr.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR);
                 if (rotSensor == null) rotSensor = smgr.getDefaultSensor(Sensor.TYPE_ORIENTATION);
+                gameSensor = smgr.getDefaultSensor(Sensor.TYPE_GAME_ROTATION_VECTOR);
             }
             if (rotSensor != null) smgr.registerListener(azListener, rotSensor, SensorManager.SENSOR_DELAY_UI);
+            if (gameSensor != null) smgr.registerListener(azListener, gameSensor, SensorManager.SENSOR_DELAY_UI);
         } catch (Exception ignored) {}
         registerLoc();
         pushLoc();
