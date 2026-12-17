@@ -96,7 +96,7 @@ function applyStaticLang(){
    1.143, so the exact-match walker missed it at every version bump and
    the footer never translated. The walker skips #appFooter (above) and
    footerPaint owns its text in both languages. */
-const APP_VERSION='1.310';
+const APP_VERSION='1.311';
 function footerPaint(){const f=$('appFooter');if(f)f.textContent=L('الحارس ','The Guardian ')+APP_VERSION+L(' — مشروع مجاني لكل إنسان، في كل بلد.',' — a free project for every human, in every country.')}
 function localizeStyle(st){
   if(uiLang!=='en'||!st)return st;
@@ -567,7 +567,25 @@ window.__onAz=a=>{if(!isFinite(a))return;const now=Date.now();let use=+a;
   }else gatedHeading=use;
   azNative=use;azNativeTs=now;scheduleAzRender()};
 /*1307 gate end*/
-function phoneHeading(){return (azNative!=null&&Date.now()-azNativeTs<3000)?azNative:heading}
+/* 1.311 (Hilal's field verdict on 1.310: sitting, return and the
+   newest pinned place rotate the map 90 deg, walking is good for
+   both, saved places fail sitting AND walking, signals succeed).
+   Cause, with the 90 deg as its fingerprint: native azimuth is
+   pushed only when it changes by >=1 deg (MainActivity), so a
+   phone held still sitting — or walking straight with a steady
+   front — sends nothing for seconds, and after 3 s phoneHeading
+   fell back to the WebView deviceorientation heading, which sits
+   a constant ~90 deg off his phone's true front (proven in the
+   field 2026-11-24, see MainActivity 1.155). The judge then read
+   a 90 deg deviation: yellow, map turned to the false front.
+   Walking with swing kept native pushes fresh, so it succeeded;
+   a steady-front walk starved them, so saved places failed
+   walking too; signals succeeded on timing. Fix: once the native
+   azimuth has arrived it is NEVER replaced — a stale native value
+   means the phone has not turned, which is the truth, and on
+   resume the sensor re-pushes any real turn. deviceorientation
+   remains only for a phone where native never arrives. */
+function phoneHeading(){return azNative!=null?azNative:heading}
 let calmBeyondSince=0,calmBeyondDir=0,bearingAnim=false,bearingAnimN=0,bearingStepTs=0;
 let smHeading=null,smHeadingTs=0;
 function bearingRetry(){if(bearingAnim||typeof requestAnimationFrame!=='function')return;
