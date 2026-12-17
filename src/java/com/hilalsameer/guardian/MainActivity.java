@@ -44,6 +44,16 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 public class MainActivity extends Activity {
+    /* 1.281 (Hilal's order — faster pack downloads, same tiles byte for
+       byte): ten parallel tile fetches need ten pooled keep-alive
+       connections per host, not the runtime's default five idle ones.
+       Set at class load, before any HttpURLConnection exists in this
+       process, so the pool is born with the larger size. */
+    static {
+        System.setProperty("http.keepAlive", "true");
+        System.setProperty("http.maxConnections", "10");
+    }
+
     /* 1.138: UI language for the native JS-dialog buttons. */
     boolean uiEn() {
         try { return "en".equals(G.p(this).getString("uiLang", "ar")); }
@@ -972,6 +982,60 @@ public class MainActivity extends Activity {
             try { sessionListFile().delete(); } catch (Exception ignored) {}
         }
 
+
+        /* 1.281 (Hilal's order): plain pack and base-pack downloads run
+           TEN fetches in parallel — the same proven pattern the smart
+           update has used since 1.137 — instead of one tile at a time
+           with a 30 ms sleep after each. The tiles fetched are the
+           identical URLs, stored by the identical fetchTile, so quality
+           and content are unchanged; only how many are asked for at
+           once changes. A task cancelled/aborted before its fetch does
+           NOT count as done, so the resume counter stays honest. */
+        private void pushPlainProgress(int done, int total, String layer) {
+            pushJs("window.__onPackProgress&&window.__onPackProgress({done:" + done
+                    + ",total:" + total + ",layer:'" + layer + "'})");
+        }
+        private void runPackTasks(java.util.List<Runnable> tasks) {
+            if (tasks.isEmpty() || packCancel) return;
+            java.util.concurrent.ExecutorService pool =
+                    java.util.concurrent.Executors.newFixedThreadPool(10);
+            for (Runnable t : tasks) pool.execute(t);
+            pool.shutdown();
+            try { pool.awaitTermination(60, java.util.concurrent.TimeUnit.MINUTES); }
+            catch (Exception ignored) {}
+        }
+        private Runnable plainSkipTask(final String layer, final int total,
+                final java.util.concurrent.atomic.AtomicInteger done,
+                final java.util.concurrent.atomic.AtomicBoolean abortedF) {
+            return () -> {
+                if (packCancel || abortedF.get()) return;
+                int d = done.incrementAndGet();
+                if (d % 10 == 0 || d == total) pushPlainProgress(d, total, layer);
+            };
+        }
+        private Runnable plainFetchTask(final File f, final String url, final String layer,
+                final int total, final boolean countFails, final boolean noteSession,
+                final java.util.concurrent.atomic.AtomicInteger done,
+                final java.util.concurrent.atomic.AtomicInteger fresh,
+                final java.util.concurrent.atomic.AtomicInteger fails,
+                final java.util.concurrent.atomic.AtomicInteger consecFails,
+                final java.util.concurrent.atomic.AtomicLong bytes,
+                final java.util.concurrent.atomic.AtomicBoolean abortedF) {
+            final boolean existedBefore = f.exists();
+            return () -> {
+                if (packCancel || abortedF.get()) return;
+                long got = fetchTile(url, f);
+                if (got >= 0) { bytes.addAndGet(got); consecFails.set(0); fresh.incrementAndGet();
+                    if (noteSession) noteSessionFile(f, existedBefore); }
+                else if (got == -2) { consecFails.set(0); } // 1.136: a 404 proves the connection works — it must never trip the failure abort
+                else if (countFails) { fails.incrementAndGet();
+                    if (consecFails.incrementAndGet() >= 30) abortedF.set(true); }
+                int d = done.incrementAndGet();
+                if (d % 10 == 0 || d == total || "glyphs".equals(layer))
+                    pushPlainProgress(d, total, layer);
+            };
+        }
+
         @JavascriptInterface public void downloadPack(final String name, final double lat,
                                                        final double lng, final int radiusKm,
                                                        final boolean refresh,
@@ -990,69 +1054,60 @@ public class MainActivity extends Activity {
                 String[] layers = { "vec", "sat" };
                 final int total = countTiles(lat, lng, radiusKm, true)
                         + countTiles(lat, lng, radiusKm, false) + missingGlyphs().size();
-                int done = 0, fails = 0, consecFails = 0, fresh = 0;
-                long bytes = 0;
-                boolean aborted = false;
+                final java.util.concurrent.atomic.AtomicInteger doneC = new java.util.concurrent.atomic.AtomicInteger(0);
+                final java.util.concurrent.atomic.AtomicInteger failsC = new java.util.concurrent.atomic.AtomicInteger(0);
+                final java.util.concurrent.atomic.AtomicInteger consecFailsC = new java.util.concurrent.atomic.AtomicInteger(0);
+                final java.util.concurrent.atomic.AtomicInteger freshC = new java.util.concurrent.atomic.AtomicInteger(0);
+                final java.util.concurrent.atomic.AtomicLong bytesC = new java.util.concurrent.atomic.AtomicLong(0);
+                final java.util.concurrent.atomic.AtomicBoolean abortedF = new java.util.concurrent.atomic.AtomicBoolean(false);
                 String tpl = null; // 1.133: declared at thread level so the completion block can store it as the pack's vec baseline
                 try {
                     // Vector tiles live under a dated path published in the TileJSON — learn it first.
-                    tpl = null;
                     String tj = fetchText("https://tiles.openfreemap.org/planet");
                     if (tj != null) {
                         try { tpl = new JSONObject(tj).getJSONArray("tiles").getString(0); }
                         catch (Exception ignored) {}
                     }
-                    if (tpl == null) aborted = true;
-                    // Label glyphs (Arabic + Latin) — downloaded once per device, kept across packs.
-                    if (!aborted) {
+                    if (tpl == null) abortedF.set(true);
+                    if (!abortedF.get()) {
+                        // 1.281: one task list — glyphs, then vec, then sat —
+                        // run ten at a time by runPackTasks. Skipped (shared /
+                        // known-404) tiles count as done without a fetch.
+                        java.util.List<Runnable> tasks = new java.util.ArrayList<>();
+                        // Label glyphs (Arabic + Latin) — downloaded once per device, kept across packs.
                         for (String[] g : missingGlyphs()) {
-                            if (packCancel) break;
                             String url = "https://tiles.openfreemap.org/fonts/"
                                     + g[0].replace(" ", "%20") + "/" + g[1] + ".pbf";
-                            long got = fetchTile(url, glyphFile(g[0], g[1]));
-                            if (got >= 0) { bytes += got; fresh++; }
-                            done++;
-                            final int d = done;
-                            pushJs("window.__onPackProgress&&window.__onPackProgress({done:" + d
-                                    + ",total:" + total + ",layer:'glyphs'})");
+                            tasks.add(plainFetchTask(glyphFile(g[0], g[1]), url, "glyphs", total,
+                                    false, false, doneC, freshC, failsC, consecFailsC, bytesC, abortedF));
                         }
-                    }
-                    for (String layer : layers) {
-                        if (aborted) break;
-                        boolean vec = layer.equals("vec");
-                        int zMax = vec ? 13 : 18;
-                        for (int z = 7; z <= zMax && !packCancel && !aborted; z++) {
-                            int[] r = tileRange(lat, lng,
-                                    vec ? radiusForZVec(radiusKm, z) : radiusForZSAT(radiusKm, z), z);
-                            for (int x = r[0]; x <= r[1] && !packCancel && !aborted; x++) {
-                                for (int y = r[2]; y <= r[3]; y++) {
-                                    if (packCancel) break;
-                                    File f = new File(new File(new File(getFilesDir(), "tiles"), layer),
-                                            z + "/" + x + "/" + y + (vec ? ".pbf" : ".jpg"));
-                                    if (!refresh && tilePresent(f, vec)) { done++; continue; } // 1.244: shared store — a tile another pack already brought is never re-downloaded (incl. known-empty vec) // 1.65: vec used to skip on existence alone — a 0-byte shell saved in a flaky fetch was then skipped forever and rendered as a blank tile at deep zoom
-                                    if (!refresh && "404".equals(etagFor(f))) { done++; continue; } // 1.244: source has no such tile — never re-ask
-                                    String url = vec
-                                            ? tpl.replace("{z}", "" + z).replace("{x}", "" + x).replace("{y}", "" + y)
-                                            : "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/" + z + "/" + y + "/" + x;
-                                    boolean existedBefore = f.exists();
-                                    long got = fetchTile(url, f);
-                                    if (got >= 0) { bytes += got; consecFails = 0; fresh++;
-                                        noteSessionFile(f, existedBefore); }
-                                    else if (got == -2) { consecFails = 0; } // 1.136: a 404 proves the connection works — it must never trip the failure abort
-                                    else { fails++; if (++consecFails >= 30) { aborted = true; break; } }
-                                    done++;
-                                    if (done % 10 == 0) {
-                                        final int d = done;
-                                        final String ly = layer;
-                                        pushJs("window.__onPackProgress&&window.__onPackProgress({done:" + d
-                                                + ",total:" + total + ",layer:'" + ly + "'})");
+                        for (String layer : layers) {
+                            boolean vec = layer.equals("vec");
+                            int zMax = vec ? 13 : 18;
+                            for (int z = 7; z <= zMax; z++) {
+                                int[] r = tileRange(lat, lng,
+                                        vec ? radiusForZVec(radiusKm, z) : radiusForZSAT(radiusKm, z), z);
+                                for (int x = r[0]; x <= r[1]; x++) {
+                                    for (int y = r[2]; y <= r[3]; y++) {
+                                        File f = new File(new File(new File(getFilesDir(), "tiles"), layer),
+                                                z + "/" + x + "/" + y + (vec ? ".pbf" : ".jpg"));
+                                        if (!refresh && tilePresent(f, vec)) { tasks.add(plainSkipTask(layer, total, doneC, abortedF)); continue; } // 1.244: shared store — a tile another pack already brought is never re-downloaded (incl. known-empty vec)
+                                        if (!refresh && "404".equals(etagFor(f))) { tasks.add(plainSkipTask(layer, total, doneC, abortedF)); continue; } // 1.244: source has no such tile — never re-ask
+                                        String url = vec
+                                                ? tpl.replace("{z}", "" + z).replace("{x}", "" + x).replace("{y}", "" + y)
+                                                : "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/" + z + "/" + y + "/" + x;
+                                        tasks.add(plainFetchTask(f, url, layer, total,
+                                                true, true, doneC, freshC, failsC, consecFailsC, bytesC, abortedF));
                                     }
-                                    try { Thread.sleep(30); } catch (Exception ignored) {}
                                 }
                             }
                         }
+                        runPackTasks(tasks);
                     }
                 } catch (Exception ignored) {}
+                int done = doneC.get(), fails = failsC.get(), fresh = freshC.get();
+                long bytes = bytesC.get();
+                boolean aborted = abortedF.get();
                 if (packDiscard) discardSessionFiles(); // 1.244: never delete a tile another pack needs
                 JSONObject o = new JSONObject();
                 try {
@@ -1393,8 +1448,12 @@ public class MainActivity extends Activity {
             clearSessionFilesPersisted();
             packThread = new Thread(() -> {
                 final int total = countBbox(true) + countBbox(false) + missingGlyphs().size();
-                int done = 0, fails = 0, consecFails = 0, fresh = 0;
-                boolean aborted = false;
+                final java.util.concurrent.atomic.AtomicInteger doneC = new java.util.concurrent.atomic.AtomicInteger(0);
+                final java.util.concurrent.atomic.AtomicInteger failsC = new java.util.concurrent.atomic.AtomicInteger(0);
+                final java.util.concurrent.atomic.AtomicInteger consecFailsC = new java.util.concurrent.atomic.AtomicInteger(0);
+                final java.util.concurrent.atomic.AtomicInteger freshC = new java.util.concurrent.atomic.AtomicInteger(0);
+                final java.util.concurrent.atomic.AtomicLong bytesC = new java.util.concurrent.atomic.AtomicLong(0);
+                final java.util.concurrent.atomic.AtomicBoolean abortedF = new java.util.concurrent.atomic.AtomicBoolean(false);
                 try {
                     String tpl = null;
                     String tj = fetchText("https://tiles.openfreemap.org/planet");
@@ -1402,54 +1461,41 @@ public class MainActivity extends Activity {
                         try { tpl = new JSONObject(tj).getJSONArray("tiles").getString(0); }
                         catch (Exception ignored) {}
                     }
-                    if (tpl == null) aborted = true;
-                    if (!aborted) {
+                    if (tpl == null) abortedF.set(true);
+                    if (!abortedF.get()) {
+                        // 1.281: same ten-at-a-time task list as downloadPack.
+                        java.util.List<Runnable> tasks = new java.util.ArrayList<>();
                         for (String[] g : missingGlyphs()) {
-                            if (packCancel) break;
                             String url = "https://tiles.openfreemap.org/fonts/"
                                     + g[0].replace(" ", "%20") + "/" + g[1] + ".pbf";
-                            if (fetchTile(url, glyphFile(g[0], g[1])) >= 0) fresh++;
-                            done++;
-                            final int d = done;
-                            pushJs("window.__onPackProgress&&window.__onPackProgress({done:" + d
-                                    + ",total:" + total + ",layer:'glyphs'})");
+                            tasks.add(plainFetchTask(glyphFile(g[0], g[1]), url, "glyphs", total,
+                                    false, false, doneC, freshC, failsC, consecFailsC, bytesC, abortedF));
                         }
-                    }
-                    String[] layers = { "vec", "sat" };
-                    for (String layer : layers) {
-                        if (aborted) break;
-                        boolean vec = layer.equals("vec");
-                        int zMax = vec ? 10 : 9;
-                        for (int z = 7; z <= zMax && !packCancel && !aborted; z++) {
-                            int[] r = tileRangeBbox(z);
-                            for (int x = r[0]; x <= r[1] && !packCancel && !aborted; x++) {
-                                for (int y = r[2]; y <= r[3]; y++) {
-                                    if (packCancel) break;
-                                    File f = new File(new File(new File(getFilesDir(), "tiles"), layer),
-                                            z + "/" + x + "/" + y + (vec ? ".pbf" : ".jpg"));
-                                    if (tilePresent(f, vec) || "404".equals(etagFor(f))) { done++; continue; } // 1.244: shared store + known-404 — never re-download // 1.65: vec used to skip on existence alone — a 0-byte shell saved in a flaky fetch was then skipped forever and rendered as a blank tile at deep zoom
-                                    String url = vec
-                                            ? tpl.replace("{z}", "" + z).replace("{x}", "" + x).replace("{y}", "" + y)
-                                            : "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/" + z + "/" + y + "/" + x;
-                                    boolean existedBefore = f.exists();
-                                    long got = fetchTile(url, f);
-                                    if (got >= 0) { consecFails = 0; fresh++;
-                                        noteSessionFile(f, existedBefore); }
-                                    else if (got == -2) { consecFails = 0; } // 1.136: a 404 proves the connection works — it must never trip the failure abort
-                                    else { fails++; if (++consecFails >= 30) { aborted = true; break; } }
-                                    done++;
-                                    if (done % 10 == 0) {
-                                        final int d = done;
-                                        final String ly = layer;
-                                        pushJs("window.__onPackProgress&&window.__onPackProgress({done:" + d
-                                                + ",total:" + total + ",layer:'" + ly + "'})");
+                        String[] layers = { "vec", "sat" };
+                        for (String layer : layers) {
+                            boolean vec = layer.equals("vec");
+                            int zMax = vec ? 10 : 9;
+                            for (int z = 7; z <= zMax; z++) {
+                                int[] r = tileRangeBbox(z);
+                                for (int x = r[0]; x <= r[1]; x++) {
+                                    for (int y = r[2]; y <= r[3]; y++) {
+                                        File f = new File(new File(new File(getFilesDir(), "tiles"), layer),
+                                                z + "/" + x + "/" + y + (vec ? ".pbf" : ".jpg"));
+                                        if (tilePresent(f, vec) || "404".equals(etagFor(f))) { tasks.add(plainSkipTask(layer, total, doneC, abortedF)); continue; } // 1.244: shared store + known-404 — never re-download
+                                        String url = vec
+                                                ? tpl.replace("{z}", "" + z).replace("{x}", "" + x).replace("{y}", "" + y)
+                                                : "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/" + z + "/" + y + "/" + x;
+                                        tasks.add(plainFetchTask(f, url, layer, total,
+                                                true, true, doneC, freshC, failsC, consecFailsC, bytesC, abortedF));
                                     }
-                                    try { Thread.sleep(30); } catch (Exception ignored) {}
                                 }
                             }
                         }
+                        runPackTasks(tasks);
                     }
                 } catch (Exception ignored) {}
+                int done = doneC.get(), fails = failsC.get(), fresh = freshC.get();
+                boolean aborted = abortedF.get();
                 if (packDiscard) discardSessionFiles(); // 1.244: never delete a tile another pack needs
                 JSONObject o = new JSONObject();
                 try {
@@ -1709,20 +1755,33 @@ public class MainActivity extends Activity {
 
     private String fetchText(String url) {
         HttpURLConnection c = null;
+        boolean reusable = false; // 1.281: body fully read -> pooled connection is reused, no fresh TLS handshake
         try {
             c = (HttpURLConnection) new URL(url).openConnection();
             c.setConnectTimeout(12000); c.setReadTimeout(12000);
             c.setRequestProperty("User-Agent", "AlHaris-Guardian/1.28 (free offline safety maps)");
             c.setRequestProperty("Accept-Encoding", "identity"); // 1.67: server declares the gzip-compressed length (631) while the stream delivers the raw tile (729) — transparent gzip made the 1.66 length check fail every tile and abort packs
-            if (c.getResponseCode() != 200) return null;
+            if (c.getResponseCode() != 200) { drainQuietly(c); reusable = true; return null; }
             InputStream in = c.getInputStream();
             java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
             byte[] buf = new byte[8192]; int r;
             while ((r = in.read(buf)) > 0) bos.write(buf, 0, r);
-            in.close();
+            in.close(); reusable = true;
             return bos.toString("UTF-8");
         } catch (Exception e) { return null; }
-        finally { if (c != null) c.disconnect(); }
+        finally { if (c != null && !reusable) c.disconnect(); }
+    }
+
+    /* 1.281: consume an error body so its keep-alive connection returns
+       to the pool instead of being torn down. */
+    private static void drainQuietly(HttpURLConnection c) {
+        try {
+            InputStream in = c.getErrorStream();
+            if (in == null) return;
+            byte[] buf = new byte[4096];
+            while (in.read(buf) > 0) { /* discard */ }
+            in.close();
+        } catch (Exception ignored) {}
     }
 
     static int tileX(double lng, int z) {
@@ -1765,13 +1824,14 @@ public class MainActivity extends Activity {
 
     private long fetchTileOnce(String url, File dest) {
         HttpURLConnection c = null;
+        boolean reusable = false; // 1.281: as fetchText — a fully-read body returns its connection to the pool
         try {
             c = (HttpURLConnection) new URL(url).openConnection();
             c.setConnectTimeout(12000); c.setReadTimeout(12000);
             c.setRequestProperty("User-Agent", "AlHaris-Guardian/1.28 (free offline safety maps)");
             c.setRequestProperty("Accept-Encoding", "identity"); // 1.67: same as fetchTile
             int rc = c.getResponseCode();
-            if (rc != 200) { if (rc == 404) { recordTile404(dest); return -2; } return -1; } // 1.136: -2 = the source simply has no such tile (desert zooms beyond Esri/OSM coverage) — recorded so checks skip it forever
+            if (rc != 200) { drainQuietly(c); reusable = true; if (rc == 404) { recordTile404(dest); return -2; } return -1; } // 1.136: -2 = the source simply has no such tile (desert zooms beyond Esri/OSM coverage) — recorded so checks skip it forever
             final String etagHdr = c.getHeaderField("ETag"); // 1.133: sat-tile fingerprint for smart updates
             long declared = c.getContentLengthLong();
             dest.getParentFile().mkdirs();
@@ -1780,7 +1840,7 @@ public class MainActivity extends Activity {
             FileOutputStream out = new FileOutputStream(tmp);
             byte[] buf = new byte[8192]; int r; long total = 0;
             while ((r = in.read(buf)) > 0) { out.write(buf, 0, r); total += r; }
-            out.close(); in.close();
+            out.close(); in.close(); reusable = true;
             // 1.66: a connection that dies mid-body ends the stream quietly —
             // without this check the truncated half-tile was saved as complete
             // and rendered as a permanently blank map tile (undecodable .pbf).
@@ -1795,7 +1855,7 @@ public class MainActivity extends Activity {
             return total;
 
         } catch (Exception e) { return -1; }
-        finally { if (c != null) c.disconnect(); }
+        finally { if (c != null && !reusable) c.disconnect(); }
     }
 
     /* ---- Tile fingerprints (1.133): ETags of satellite tiles, recorded at
