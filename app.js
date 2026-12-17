@@ -96,7 +96,7 @@ function applyStaticLang(){
    1.143, so the exact-match walker missed it at every version bump and
    the footer never translated. The walker skips #appFooter (above) and
    footerPaint owns its text in both languages. */
-const APP_VERSION='1.305';
+const APP_VERSION='1.306';
 function footerPaint(){const f=$('appFooter');if(f)f.textContent=L('الحارس ','The Guardian ')+APP_VERSION+L(' — مشروع مجاني لكل إنسان، في كل بلد.',' — a free project for every human, in every country.')}
 function localizeStyle(st){
   if(uiLang!=='en'||!st)return st;
@@ -517,7 +517,7 @@ let calmBeyondSince=0,calmBeyondDir=0,bearingAnim=false,bearingAnimN=0,bearingSt
 let smHeading=null,smHeadingTs=0;
 function bearingRetry(){if(bearingAnim||typeof requestAnimationFrame!=='function')return;
   if(++bearingAnimN>300)return; /* ~5 s of frames, then wait for the next sensor call */
-  bearingAnim=true;requestAnimationFrame(()=>{bearingAnim=false;applyHeadingUp()})}
+  bearingAnim=true;requestAnimationFrame(()=>{bearingAnim=false;applyHeadingUp();if(typeof updatePtr==='function')updatePtr()})} /* 1.306: arrow re-aims after every bearing frame, sitting or walking */
 /* 1.257 (Hilal: another fix first, no revert yet — and his clarification:
    pointing the phone at the pin does not freeze the green arrow, it
    moves and comes back and does not line up with the map). The 1.256
@@ -571,7 +571,7 @@ function applyHeadingUp(){if(!headingUp||!mapObj)return;
      and the band to 3 deg, symmetric right/left. Straight
      (green), sitting (1.276 freeze) and no-target follow keep
      tau 1.0 exactly as before. */
-  let tauSm=phoneFront?0.12:1.0;
+  let tauSm=phoneFront?0.9:1.0; /* 1.306: ONE stable phone-front rule, no sitting restriction and no walking mode: tau 0.9 damps compass swing (54-96 deg in his walking video) while a sustained turn still rotates the map; sitting and walking use the identical path */
   if(!phoneFront&&navTarget&&typeof ptrGreen!=='undefined'&&!ptrGreen&&
     typeof dispWalking!=='undefined'&&dispWalking){
     /* Fast only while the turn continues the same way; a
@@ -596,7 +596,7 @@ function applyHeadingUp(){if(!headingUp||!mapObj)return;
      the next frame; the gesture-end handlers also re-apply. */
   if((typeof mapGesturing!=='undefined'&&mapGesturing)||(mapObj.isZooming&&mapObj.isZooming())){
     applyHeadingUp._ts=now;bearingAnimN=0;bearingRetry();return}
-  if(lastBearingApplied==null){lastBearingApplied=raw;applyHeadingUp._tbSm=null;applyHeadingUp._tbKey='';applyHeadingUp._ts=0;try{mapObj.easeTo({bearing:raw,duration:150})}catch(e){}return}
+  if(lastBearingApplied==null){lastBearingApplied=raw;applyHeadingUp._tbSm=null;applyHeadingUp._tbKey='';applyHeadingUp._ts=0;try{if(mapObj.setBearing)mapObj.setBearing(raw);else mapObj.easeTo({bearing:raw,duration:150})}catch(e){}if(typeof updatePtr==='function')updatePtr();return} /* 1.306: no ease lag leaving arrow on a stale bearing */
   /* 1.262 (Hilal's field report): near the pin the map did not rotate
      with the arrow to the arrow/pin direction smoothly. Causes: the
      arrival hold below returned for the WHOLE of R=max(20 m,acc), so
@@ -656,7 +656,7 @@ function applyHeadingUp(){if(!headingUp||!mapObj)return;
        map rotates with him; straight, pin-up fixed. No new
        detector, no extra delay beyond the walking detection he
        already approved in 1.275. */
-    const stationary=(typeof dispWalking!=='undefined'&&!dispWalking);
+    /* 1.306: no stationary variable — sitting restriction deleted whole. */
     if(near){
       const key=navTarget.lat+','+navTarget.lng;
       if(applyHeadingUp._tbSm==null||applyHeadingUp._tbKey!==key||
@@ -669,28 +669,29 @@ function applyHeadingUp(){if(!headingUp||!mapObj)return;
         (((tb-applyHeadingUp._tbSm+540)%360)-180)*(1-Math.exp(-dtTb/tauTb))+360)%360;
       band=dd<12?Math.min(6,Math.max(3,Math.atan2(Math.max(acc,4),dd)*180/Math.PI/4))
                 :Math.min(3.5,Math.max(1.5,Math.atan2(Math.max(acc,4),dd)*180/Math.PI/6));
-      if(stationary||(typeof ptrGreen!=='undefined'&&ptrGreen)){
+      if(typeof ptrGreen!=='undefined'&&ptrGreen){ /* 1.306: sitting restriction removed (Hilal's diagnosis checked: stationary branch froze desired pin-up sitting; phone-front rule below now governs sitting exactly as walking) */
         /* 1.302: corridor lock active — the map holds the anchored
            green line's bearing exactly (band 2 deg), so map, arrow
            and line stay fixed together inside the 1.5 m range. */
-        if(!stationary&&typeof ptrLockBrg!=='undefined'&&ptrLockBrg!=null){desired=ptrLockBrg;band=2}
+        if(typeof ptrLockBrg!=='undefined'&&ptrLockBrg!=null){desired=ptrLockBrg;band=2}
         else desired=applyHeadingUp._tbSm;
         proof=0;rate=60}
       else{desired=applyHeadingUp._tbSm+(typeof ptrDevSigned==='undefined'?(((smHeading-applyHeadingUp._tbSm+540)%360)-180):(ptrDevSigned||0));band=3;proof=0;rate=60}
-    }else if(stationary||(typeof ptrGreen!=='undefined'&&ptrGreen)){
-      if(!stationary&&typeof ptrLockBrg!=='undefined'&&ptrLockBrg!=null){desired=ptrLockBrg;band=2}
+    }else if(typeof ptrGreen!=='undefined'&&ptrGreen){ /* 1.306: sitting restriction removed (Hilal's diagnosis checked: stationary branch froze desired pin-up sitting; phone-front rule below now governs sitting exactly as walking) */
+      if(typeof ptrLockBrg!=='undefined'&&ptrLockBrg!=null){desired=ptrLockBrg;band=2}
       else{desired=tb;
         band=Math.min(12,Math.max(2.5,Math.atan2(Math.max(acc,4),dd)*180/Math.PI));}
       proof=0;rate=60}
     else{desired=tb+(typeof ptrDevSigned==='undefined'?(((smHeading-tb+540)%360)-180):(ptrDevSigned||0));band=3;proof=0;rate=60}
   }
   if(phoneFront&&navTarget&&myLoc&&!navTargetHidden()){
-    desired=smHeading;band=0.5;proof=0;rate=360; /* 1.305 literal phone front */
+    desired=smHeading;band=3;proof=600;rate=90; /* 1.306 stable literal phone front: 3 deg band + 600 ms sustained proof for small errors so compass swing cannot sway the map walking; large turns bypass proof below; identical sitting/walking */
   }
+  if(mapObj.getBearing)lastBearingApplied=mapObj.getBearing(); /* 1.306: judge from the map's ACTUAL bearing, never a stale/frozen applied value */
   const err=((desired-lastBearingApplied+540)%360)-180;
   if(Math.abs(err)<=band){calmBeyondSince=0;calmBeyondDir=0;bearingAnimN=0;applyHeadingUp._ts=now;return}
   const dir=err>0?1:-1;
-  if(proof&&Math.abs(err)<35){
+  if(proof&&Math.abs(err)<(phoneFront?25:35)){
     if(dir!==calmBeyondDir){calmBeyondDir=dir;calmBeyondSince=now;applyHeadingUp._ts=now;bearingRetry();return}
     if(now-calmBeyondSince<proof){applyHeadingUp._ts=now;bearingRetry();return}}
   bearingStepTs=now;
@@ -712,7 +713,7 @@ function applyHeadingUp(){if(!headingUp||!mapObj)return;
      0.25 s so a call after a pause catches up at once.
      Near (<100 m) keeps its proven 1.262 step exactly. */
   if(phoneFront){const dtSt=Math.min(0.25,Math.max(0.001,applyHeadingUp._ts?(now-applyHeadingUp._ts)/1000:0.016));
-    step=err*(1-Math.exp(-dtSt/0.08));cap=360*dtSt} /* 1.305 immediate, no tail creep */
+    step=err*(1-Math.exp(-dtSt/0.25));cap=90*dtSt} /* 1.306 stable glide to phone front, no swing chase */
   else if(near){const dtSt=Math.min(0.05,Math.max(0.001,applyHeadingUp._ts?(now-applyHeadingUp._ts)/1000:0.016));
     step=err*(1-Math.exp(-dtSt/0.2));cap=2.5}
   else{const dtSt=Math.min(0.25,Math.max(0.001,applyHeadingUp._ts?(now-applyHeadingUp._ts)/1000:0.016));
@@ -723,6 +724,7 @@ function applyHeadingUp(){if(!headingUp||!mapObj)return;
   try{if(mapObj.setBearing)mapObj.setBearing(lastBearingApplied);
       else mapObj.easeTo({bearing:lastBearingApplied,duration:120})}catch(e){}
   bearingAnimN=0; /* 1.301: applied step resets the retry budget — no accumulation across deviations */
+  if(typeof updatePtr==='function')updatePtr(); /* 1.306: arrow counter-rotates to the pin in the same frame the map turns, sitting or walking */
   if(Math.abs(((desired-lastBearingApplied+540)%360)-180)>band)bearingRetry()}
 window.addEventListener('deviceorientation',e=>{if(e.alpha!=null){heading=360-e.alpha;scheduleAzRender()}});
 
