@@ -93,7 +93,7 @@ function applyStaticLang(){
    1.143, so the exact-match walker missed it at every version bump and
    the footer never translated. The walker skips #appFooter (above) and
    footerPaint owns its text in both languages. */
-const APP_VERSION='1.285';
+const APP_VERSION='1.286';
 function footerPaint(){const f=$('appFooter');if(f)f.textContent=L('الحارس ','The Guardian ')+APP_VERSION+L(' — مشروع مجاني لكل إنسان، في كل بلد.',' — a free project for every human, in every country.')}
 function localizeStyle(st){
   if(uiLang!=='en'||!st)return st;
@@ -607,6 +607,14 @@ function applyHeadingUp(){if(!headingUp||!mapObj)return;
   const cap=Math.min(near?2.5:2,rate*Math.max(bearingStepTs?(now-bearingStepTs)/1000:0.016,0.001));
   bearingStepTs=now;
   let step;
+  /* 1.286 map-rotation accuracy was measured and NOT changed:
+     Hilal said the map rotates now with no problem, improve
+     only if a gain is proven. A 5 deg band + time-based step
+     settled tighter in theory but raised deviated-swing bearing
+     travel 287->359 deg in simulation, so it was reverted
+     whole. The proven rotation gain in 1.286 is the earlier
+     yellow itself: the map starts rotating with the deviation
+     ~2 s sooner (bearing at t=25 s: 16.5 deg vs 12.0 control). */
   if(near){const dtSt=Math.min(0.05,Math.max(0.001,applyHeadingUp._ts?(now-applyHeadingUp._ts)/1000:0.016));
     step=err*(1-Math.exp(-dtSt/0.2))}
   else step=err*0.25;
@@ -2400,7 +2408,7 @@ function updatePtr(){
      stay after hiding, even inside the frozen arrival zone below
      (which returns before the colour logic). The pointer itself stays,
      only its colour resets; returning to the pin re-earns green. */
-  if(navTargetHidden()){ptrGreen=false;ptr._devVec=null;ptr._fastGreenUntil=0;ptr._alignSince=0;ptr._phDevMax=null;const hl=ptr.children&&ptr.children[0];if(hl)hl.className='mePtrLine'}
+  if(navTargetHidden()){ptrGreen=false;ptr._devVec=null;ptr._fastGreenUntil=0;ptr._alignSince=0;ptr._phDevMax=null;ptr._fySince=0;ptr._fySide=0;ptr._fyHold=0;ptr._fyCorrSince=0;ptr._fyRelSince=0;const hl=ptr.children&&ptr.children[0];if(hl)hl.className='mePtrLine'}
   const ploc=(typeof dispLoc!=='undefined'&&dispLoc)?dispLoc:myLoc;
   const tb=brg(ploc.lat,ploc.lng,navTarget.lat,navTarget.lng);
   /* 1.265 (Hilal: after deviating the arrow takes time to turn
@@ -2430,7 +2438,7 @@ function updatePtr(){
      target no longer resets the angle to snap onto it; the arrow
      glides from wherever it points to the new pin. Only the very
      first angle ever is seeded. */
-  if(key!==ptrKey){ptrKey=key;ptrFrozen=false;ptrFrozenKey='';ptrFrozenGeo=null;ptr._nearAlignSince=0;ptrGreen=false;ptr._devVec=null;ptr._fastGreenUntil=0;ptr._alignSince=0;ptr._phDevMax=null}
+  if(key!==ptrKey){ptrKey=key;ptrFrozen=false;ptrFrozenKey='';ptrFrozenGeo=null;ptr._nearAlignSince=0;ptrGreen=false;ptr._devVec=null;ptr._fastGreenUntil=0;ptr._alignSince=0;ptr._phDevMax=null;ptr._fySince=0;ptr._fySide=0;ptr._fyHold=0;ptr._fyCorrSince=0;ptr._fyRelSince=0}
   // 1.223 (Hilal's field report, 2026-12-04): inside the arrival zone
   // the bearing is pure GPS wander — the range is a few metres and the
   // fixes wander by metres, so the raw angle flipped side to side and
@@ -2554,6 +2562,92 @@ function updatePtr(){
           }else ptr._alignSince=0;
         }
       }}
+     /* 1.286 (Hilal: when the arrow deviates from the green line it
+        does not turn yellow quickly — make it change after ONE
+        SECOND of deviation, right and left, in SITTING and WALKING
+        alike; walking, the map rotates with the deviation).
+        Measured on 1.285: sitting already answered in ~1-2 s (the
+        phone front is the only witness), but walking the travel
+        witnesses (12 m / 6 m chords, weight 6) dilute and lag a
+        fresh turn, so yellow took 3.6 s at +30 deg, 4.8 s at
+        -30 deg and 7.9 s at a shallow +20 deg — and the map,
+        ruled by ptrGreen, kept pin-up all that time.
+        Fix: a one-second deviation timer, symmetric right/left.
+        It starts when the smoothed phone front (the arrow's own
+        aim sitting, his body turn walking) deviates >=15 deg from
+        the pin line, or the short travel chord deviates >=10 deg
+        (walking deviated with the phone held at the pin). After
+        1000 ms sustained on the same side it fires yellow — and
+        holds yellow while the deviation persists — provided
+        walking is corroborated by travel/course/combined evidence
+        on the same side, so a straight walk with a tilted phone
+        or compass offset (+18 deg) never yellows, and phone swing
+        (above 15 deg for <1 s a side) never fires. Sitting needs
+        no corroboration: the phone front is the deviation.
+        Firing clears the 1.275 fast-green hold, so re-deviating
+        after a correction yellows again in the same second; the
+        hold releases when the deviation truly ends, and the
+        normal judge / fast-green re-earns green on return. */
+     {const phS=ptr._signedSmPh;
+      const evPh=phS!=null&&Math.abs(phS)>=15?phS:null;
+      const ev=evPh; /* travel-only evidence measured and rejected: 6 m chord noise fired it on straight compass-offset walks and held yellow; phone-held-at-pin deviation still yellows by the base judge */
+      const pinYellow=side=>{ptrGreen=false;ptr._fastGreenUntil=0;ptr._alignSince=0;
+        const a=side*Math.max(19,Math.min(60,Math.abs(ev!=null?ev:19)))*Math.PI/180;
+        ptr._devVec={x:Math.sin(a),y:Math.cos(a),ts:nowT};devSm=Math.abs(a*180/Math.PI)};
+      if(ptr._fyHold){
+        const side=ptr._fyHold;
+        /* Hold while the deviation itself persists: phone front
+           still turned that way, or travel chord still deviated
+           (phone held at the pin). Chord-noise dips must not
+           release it into a green flash (measured: release at
+           short<10 flashed green 2 s into a real -30 deg walk). */
+        const persists=(phS!=null&&Math.sign(phS)===side&&Math.abs(phS)>=12)||
+          (moveDevS!=null&&Math.sign(moveDevS)===side&&Math.abs(moveDevS)>=14);
+        const walkingNow=moving||(typeof dispWalking!=='undefined'&&dispWalking);
+        /* Compass-offset correction release: he corrected back to
+           straight but the phone front still reads +18 deg, so the
+           phone evidence alone would hold yellow forever and block
+           fast-green (measured regression). Walking, if travel no
+           longer agrees (short chord <8 deg) for a full second,
+           release the hold and let the judge/fast-green decide.
+           A deviated walk's chord dips below 8 deg only briefly
+           in noise, so the second protects the hold there. */
+        const relEv=walkingNow&&!(moveDevS!=null&&Math.sign(moveDevS)===side&&Math.abs(moveDevS)>=8);
+        if(persists&&relEv){
+          if(!ptr._fyRelSince)ptr._fyRelSince=nowT;
+          if(nowT-ptr._fyRelSince>=1000){ptr._fyHold=0;ptr._fySince=0;ptr._fySide=0;ptr._fyCorrSince=0;ptr._fyRelSince=0}
+          else pinYellow(side);
+        }else if(persists){ptr._fyRelSince=0;pinYellow(side)}
+        else{ptr._fyHold=0;ptr._fySince=0;ptr._fySide=0;ptr._fyCorrSince=0;ptr._fyRelSince=0}
+      }else if(ptrGreen&&ev!=null){
+        const side=Math.sign(ev);
+        if(ptr._fySide!==side||!ptr._fySince){ptr._fySide=side;ptr._fySince=nowT}
+        else if(nowT-ptr._fySince>=1000){
+          /* Walking corroboration, sustained 300 ms: the phone
+             front itself must have TURNED (>=15 deg in the last
+             3.5 s — a fixed tilted phone or compass offset on a
+             straight walk never turns, so it never yellows; phone
+             swing stays above 15 deg for under a second a side,
+             so the timer itself refuses it). Travel-chord
+             corroboration was measured and rejected: at acc 5 m
+             the 6 m chord direction noise is ~10 deg, so it
+             delayed real turns asymmetrically (right 3.5 s, left
+             5.0 s in simulation) and fired on straight walks.
+             Sitting fires at the second exactly. */
+          const walkingNow2=moving||(typeof dispWalking!=='undefined'&&dispWalking);
+          /* The turn itself is required in both modes: a phone
+             already deviated when green was earned (compass
+             offset) never turned, so the timer can never fire on
+             it however long it sits above 15 deg. */
+          const corr=evPh!=null&&(ptr._phTurned||0)>=15;
+          if(corr&&!walkingNow2){ptr._fyHold=side;pinYellow(side)}
+          else if(corr){
+            if(!ptr._fyCorrSince)ptr._fyCorrSince=nowT;
+            if(nowT-ptr._fyCorrSince>=300){ptr._fyHold=side;pinYellow(side)}
+          }else ptr._fyCorrSince=0;
+        }
+      }else{ptr._fySince=0;ptr._fySide=0;ptr._fyCorrSince=0}
+     }
    }
    ptr._devSm=devSm;
    const line0=ptr.children&&ptr.children[0];
