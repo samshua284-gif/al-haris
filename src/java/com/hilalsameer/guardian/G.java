@@ -82,6 +82,14 @@ public class G {
        page toggle silences it). */
     public static boolean discoveryOn(Context c) { return p(c).getBoolean("discovery_on", true); }
     public static void setDiscoveryOn(Context c, boolean on) { p(c).edit().putBoolean("discovery_on", on).apply(); }
+    /* 1.284 (Hilal): stopping the camel scene's motion must survive
+       backgrounding and swipe-away from Recents — it lived only in a
+       JS variable defaulting to true, so every fresh start walked
+       again. Stored in native prefs like the toggles above; commit()
+       (not apply()) so the choice is on disk before a swipe-kill
+       can race it. Default ON: only an explicit stop stills it. */
+    public static boolean motionOn(Context c) { return p(c).getBoolean("motion_on", true); }
+    public static void setMotionOn(Context c, boolean on) { p(c).edit().putBoolean("motion_on", on).commit(); }
     public static boolean delivered(Context c) { return p(c).getBoolean("delivered", false); }
     public static boolean safePending(Context c) { return p(c).getBoolean("safe_pending", false); }
 

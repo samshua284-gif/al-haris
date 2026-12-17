@@ -93,7 +93,7 @@ function applyStaticLang(){
    1.143, so the exact-match walker missed it at every version bump and
    the footer never translated. The walker skips #appFooter (above) and
    footerPaint owns its text in both languages. */
-const APP_VERSION='1.283';
+const APP_VERSION='1.284';
 function footerPaint(){const f=$('appFooter');if(f)f.textContent=L('الحارس ','The Guardian ')+APP_VERSION+L(' — مشروع مجاني لكل إنسان، في كل بلد.',' — a free project for every human, in every country.')}
 function localizeStyle(st){
   if(uiLang!=='en'||!st)return st;
@@ -1150,7 +1150,17 @@ document.querySelectorAll('.tab').forEach(t=>t.addEventListener('click',()=>show
 const wrap = $('sceneWrap');
 const layer = $('caravan');
 
+/* 1.284 (Hilal): a stopped caravan came back walking after the app
+   sat in the background or was swiped from Recents — the choice
+   lived only in this variable, defaulting to true on every fresh
+   start. It now lives in native prefs (GN, commit() on disk before
+   a swipe-kill can race it), read here before the loop starts;
+   localStorage mirrors it for non-native runs. Default ON. */
 let motionUser = true;
+try {
+  if (window.GN && GN.getMotionOn) motionUser = !!GN.getMotionOn();
+  else motionUser = localStorage.getItem('motionOn') !== '0';
+} catch (e) {}
 
 let camelEls = [];
 let camelShadows = [];
@@ -1318,6 +1328,9 @@ function updateMotion() {
 $('btnAnim').onclick = () => {
 
   motionUser = !motionUser;
+
+  try { if (window.GN && GN.setMotionOn) GN.setMotionOn(motionUser); } catch (e) {}
+  try { localStorage.setItem('motionOn', motionUser ? '1' : '0'); } catch (e) {}
 
   updateMotion();
 };

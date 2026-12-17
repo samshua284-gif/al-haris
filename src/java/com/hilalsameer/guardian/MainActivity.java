@@ -606,6 +606,9 @@ public class MainActivity extends Activity {
         /* 1.209: the hunt page's background-discovery toggle. */
         @JavascriptInterface public void setDiscoveryOn(boolean on) { G.setDiscoveryOn(MainActivity.this, on); }
         @JavascriptInterface public boolean getDiscoveryOn() { return G.discoveryOn(MainActivity.this); }
+        /* 1.284: the caravan motion toggle, persisted natively. */
+        @JavascriptInterface public void setMotionOn(boolean on) { G.setMotionOn(MainActivity.this, on); }
+        @JavascriptInterface public boolean getMotionOn() { return G.motionOn(MainActivity.this); }
         /* 1.138: the UI language, shared with the WatchService so its
            persistent notification speaks the same language. */
         @JavascriptInterface public void setUiLang(String l) {
