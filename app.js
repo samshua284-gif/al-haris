@@ -93,7 +93,7 @@ function applyStaticLang(){
    1.143, so the exact-match walker missed it at every version bump and
    the footer never translated. The walker skips #appFooter (above) and
    footerPaint owns its text in both languages. */
-const APP_VERSION='1.289';
+const APP_VERSION='1.290';
 function footerPaint(){const f=$('appFooter');if(f)f.textContent=L('الحارس ','The Guardian ')+APP_VERSION+L(' — مشروع مجاني لكل إنسان، في كل بلد.',' — a free project for every human, in every country.')}
 function localizeStyle(st){
   if(uiLang!=='en'||!st)return st;
@@ -1939,6 +1939,22 @@ function roadOnlyLayer(l){return l.type!=='background'&&l.type!=='symbol'&&!satL
    and no pale square ever sits on the satellite. Returning to
    roads restores every fill via applyMapLayerPaint(false). */
 function satFillLayer(l){return l.type==='fill'||l.type==='fill-extrusion'}
+/* 1.290 (Hilal): after the white squares left the satellite, the
+   road fills came back with a slight delay on returning to roads.
+   Cause: 1.289 hid fills with layout visibility 'none', which
+   drops their prepared tile buckets; re-showing waits for the
+   worker to rebuild them. Fills (and the other road-only lines)
+   now hide by opacity 0 instead, so their buckets stay prepared
+   under the satellite and returning to roads is a paint change
+   in the same frame. Every opacity/background transition is
+   pinned to 0 ms in the unified style, so no 300 ms default
+   fade stands between the tap and the squares either. */
+function roadOpacityProp(l){return l.type==='fill-extrusion'?'fill-extrusion-opacity':l.type==='fill'?'fill-opacity':'line-opacity'}
+function roadOpacityValue(l,sat){
+  if(sat)return 0;
+  const p=roadOpacityProp(l);
+  return (l.paint&&l.paint[p]!==undefined)?l.paint[p]:1;
+}
 function mapStyleUnified(){
   const st=JSON.parse(JSON.stringify(window.MAP_STYLE_ROADS));
   st.sources.satimg={type:'raster',tiles:['https://app.local/sat/{z}/{x}/{y}'],tileSize:256,maxzoom:18,attribution:'\u00a9 Esri, Maxar, Earthstar Geographics'};
@@ -1946,13 +1962,16 @@ function mapStyleUnified(){
   st.layers.forEach(l=>{
     layers.push(l);
     if(l.type==='background'){
+      l.paint=Object.assign({},l.paint,{'background-color-transition':{duration:0,delay:0}});
       if(mapSatMode)l.paint=Object.assign({},l.paint,{'background-color':'#0d1420'});
       layers.push({id:'satimg',type:'raster',source:'satimg',
         layout:{visibility:mapSatMode?'visible':'none'},
         paint:{'raster-fade-duration':0}});
-    }else if(mapSatMode){
-      if(roadOnlyLayer(l))l.layout=Object.assign({},l.layout,{visibility:'none'});
-      else if(satLineLayer(l))l.paint=Object.assign({},l.paint,{'line-opacity':0.45});
+    }else if(roadOnlyLayer(l)||satLineLayer(l)){
+      const p=roadOpacityProp(l);
+      l.paint=Object.assign({},l.paint,{[p+'-transition']:{duration:0,delay:0}});
+      if(mapSatMode&&roadOnlyLayer(l))l.paint=Object.assign({},l.paint,{[p]:0});
+      else if(mapSatMode&&satLineLayer(l))l.paint=Object.assign({},l.paint,{'line-opacity':0.45});
     }
   });
   st.layers=layers;
@@ -1964,8 +1983,12 @@ function applyMapLayerPaint(sat){
     try{
       if(l.type==='background')
         mapObj.setPaintProperty(l.id,'background-color',sat?'#0d1420':((l.paint&&l.paint['background-color'])||'#f8f4f0'));
-      else if(roadOnlyLayer(l))
-        mapObj.setLayoutProperty(l.id,'visibility',sat?'none':'visible');
+      else if(roadOnlyLayer(l)){
+        /* 1.290: opacity, never visibility — buckets stay prepared,
+           so the squares return in the same frame as the tap. */
+        mapObj.setLayoutProperty(l.id,'visibility','visible');
+        mapObj.setPaintProperty(l.id,roadOpacityProp(l),roadOpacityValue(l,sat));
+      }
       else if(satLineLayer(l))
         mapObj.setPaintProperty(l.id,'line-opacity',sat?0.45:((l.paint&&l.paint['line-opacity']!==undefined)?l.paint['line-opacity']:1));
     }catch(e){}
@@ -2086,9 +2109,11 @@ function setMapLayer(sat){
   if(!sat){applyMapLayerPaint(false);return}
   /* 1.289: pale fills (buildings above all) hide NOW, with the
      raster reveal — never white squares on the satellite while its
-     tiles load. Lines/labels/background remain the underlay. */
+     tiles load. Lines/labels/background remain the underlay.
+     1.290: hide by opacity 0, not visibility, so returning to
+     roads restores them instantly (see roadOpacityProp). */
   window.MAP_STYLE_ROADS.layers.forEach(l=>{
-    if(satFillLayer(l)){try{mapObj.setLayoutProperty(l.id,'visibility','none')}catch(e){}}
+    if(satFillLayer(l)){try{mapObj.setPaintProperty(l.id,roadOpacityProp(l),0)}catch(e){}}
   });
   try{mapObj.setLayoutProperty('satimg','visibility','visible')}catch(e){}
   const t0=Date.now();
