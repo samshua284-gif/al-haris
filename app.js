@@ -1,7 +1,7 @@
 'use strict';
 const $=id=>document.getElementById(id);
 const GN=window.GN||null;
-const ART=window.ART||null;
+let ART=window.ART||null; // 1.280: loaded after first paint (see loadArtSoon)
 const J=(s,d)=>{try{return JSON.parse(s)}catch(e){return d}};
 let state={},sig={},myLoc=null,heading=null,beaconOn=false,setupFilled=false;
 let startupPinsHidden=false; // 1.278: hide saved pins once per fresh open
@@ -93,7 +93,7 @@ function applyStaticLang(){
    1.143, so the exact-match walker missed it at every version bump and
    the footer never translated. The walker skips #appFooter (above) and
    footerPaint owns its text in both languages. */
-const APP_VERSION='1.279';
+const APP_VERSION='1.280';
 function footerPaint(){const f=$('appFooter');if(f)f.textContent=L('الحارس ','The Guardian ')+APP_VERSION+L(' — مشروع مجاني لكل إنسان، في كل بلد.',' — a free project for every human, in every country.')}
 function localizeStyle(st){
   if(uiLang!=='en'||!st)return st;
@@ -1649,8 +1649,23 @@ function caravanLoop(ts) {
 
 /* ---------- start caravan ---------- */
 
-caravanInit();
-
+/* 1.280 (Hilal: black screen 1-2 s at app open; the 1.185-1.188 splash
+   recolouring failed and was reverted — this is a different cure):
+   art.js is 2.3 MB of base64 camel sprites and rode the synchronous
+   startup chain, so the WebView's first frame waited for it (and for
+   decoding the sprite sheets in caravanInit). The home page — scene
+   photo included — now paints first; the sprites load right after
+   the first painted frame and the caravan walks in then. */
+let _artState=ART?2:0;
+function loadArtSoon(){
+  if(_artState!==0)return;_artState=1;
+  const sc=document.createElement('script');sc.src='art.js';
+  sc.onload=()=>{_artState=2;ART=window.ART||null;if(ART&&!camelEls.length)caravanInit()};
+  sc.onerror=()=>{_artState=0};
+  document.body.appendChild(sc);
+}
+if(ART)caravanInit();
+requestAnimationFrame(()=>requestAnimationFrame(loadArtSoon));
 requestAnimationFrame(caravanLoop);
 
 
@@ -1844,13 +1859,38 @@ function refreshMapStyle(){
    its own absence guard as the safety net. */
 let _mapLibState=0;
 function ensureMapLib(){
-  if(window.maplibregl){setTimeout(initMap,60);return}
-  if(_mapLibState===1){const iv=setInterval(()=>{if(window.maplibregl){clearInterval(iv);setTimeout(initMap,60)}},120);return}
+  showMapVeil();
+  if(window.maplibregl&&window.MAP_STYLE_ROADS){setTimeout(initMap,60);return}
+  if(_mapLibState===1){const iv=setInterval(()=>{if(window.maplibregl&&window.MAP_STYLE_ROADS){clearInterval(iv);setTimeout(initMap,60)}},120);return}
   _mapLibState=1;
-  const sc=document.createElement('script');sc.src='maplibre-gl.js';
-  sc.onload=()=>{_mapLibState=2;setTimeout(initMap,60)};
-  sc.onerror=()=>{_mapLibState=0;setTimeout(initMap,60)};
-  document.body.appendChild(sc);
+  /* 1.280: style.js (42 KB map style) left the startup chain too; it
+     loads here, in parallel with the engine, on first map open. */
+  let left=2;
+  const done=ok=>{if(!ok){_mapLibState=0;setTimeout(initMap,60);return}
+    if(--left===0){_mapLibState=2;setTimeout(initMap,60)}};
+  [['maplibre-gl.js',()=>!!window.maplibregl],['style.js',()=>!!window.MAP_STYLE_ROADS]].forEach(([src,ready])=>{
+    if(ready()){done(true);return}
+    const sc=document.createElement('script');sc.src=src;
+    sc.onload=()=>done(true);sc.onerror=()=>done(false);
+    document.body.appendChild(sc);
+  });
+}
+/* 1.280: the map-opening black moment — a desert-scene veil covers the
+   canvas from the tap until MapLibre reports idle (tiles painted),
+   then fades. If idle never comes (no tiles downloaded), the veil
+   lifts after 4 s so the honest empty map shows. Reopening an
+   already-painted map does not veil again. */
+let _veilT=null;
+function showMapVeil(){
+  const v=$('mapVeil');if(!v)return;
+  if(mapObj&&mapStyleOk)return;
+  v.classList.remove('gone');
+  if(_veilT)clearTimeout(_veilT);
+  _veilT=setTimeout(hideMapVeil,4000);
+}
+function hideMapVeil(){
+  const v=$('mapVeil');if(v)v.classList.add('gone');
+  if(_veilT){clearTimeout(_veilT);_veilT=null}
 }
 /* 1.192: warm the engine script in the background once the home page has
    settled (4 s after startup), so the first map tap of a session no longer
@@ -1862,15 +1902,18 @@ function ensureMapLib(){
 setTimeout(()=>{
   if(window.maplibregl||_mapLibState!==0)return;
   _mapLibState=1;
-  const sc=document.createElement('script');sc.src='maplibre-gl.js';
-  sc.onload=()=>{_mapLibState=2};
-  sc.onerror=()=>{_mapLibState=0};
-  document.body.appendChild(sc);
+  let left=2;
+  const done=ok=>{if(!ok){_mapLibState=0;return}if(--left===0)_mapLibState=2};
+  ['maplibre-gl.js','style.js'].forEach(src=>{
+    const sc=document.createElement('script');sc.src=src;
+    sc.onload=()=>done(true);sc.onerror=()=>done(false);
+    document.body.appendChild(sc);
+  });
 },4000);
 function initMap(){
   if(!GN)return;
   if(!window.maplibregl||!window.MAP_STYLE_ROADS){
-    $('mapView').innerHTML='<p class="dim" style="padding:16px">'+L('تعذّر تحميل محرك الخريطة على هذا الهاتف.','The map engine could not load on this phone.')+'</p>';
+    hideMapVeil();$('mapView').innerHTML='<p class="dim" style="padding:16px">'+L('تعذّر تحميل محرك الخريطة على هذا الهاتف.','The map engine could not load on this phone.')+'</p>';
     fillPackCenters();refreshPackEst();renderPacks();renderLocStatus();updatePackButtons();
     return;
   }
@@ -1887,6 +1930,7 @@ function initMap(){
         attributionControl:false /* 1.246: no info button/text on the map (roads + satellite) at Hilal's order; source credit stays in the text below the map */,minZoom:7,maxZoom:18});
       mapObj.addControl(new maplibregl.NavigationControl({showCompass:false}));
       mapObj.on('load',()=>{mapStyleOk=true;renderMapPlaces();renderMapUser()});
+      mapObj.on('idle',hideMapVeil); // 1.280: tiles painted — lift the veil
       mapObj.on('style.load',()=>{updateNav();renderMapUser()});
       mapObj.on('rotate',()=>{if(!mapGesturing){rotDart();updatePtr()}});
       /* 1.265: track real user gestures (originalEvent) so heading-up

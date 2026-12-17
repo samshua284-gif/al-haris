@@ -37,7 +37,10 @@ h2{font-size:18px;color:#e8b84b;margin-bottom:10px}
 #caravan{position:absolute;inset:0}
 .camel{position:absolute;left:0;bottom:-1px;background-repeat:no-repeat;will-change:transform,background-position;filter:drop-shadow(0 2px 2px rgba(0,0,0,.3))}
 .heroBar{position:absolute;bottom:0;right:0;left:0;padding:26px 15px 4px;display:flex;justify-content:space-between;align-items:center;background:linear-gradient(0deg,rgba(4,6,13,.66),transparent);color:#dbe6f5;font-size:13.5px}
-#mapView{height:56vh;min-height:320px;border-radius:14px;background:#0d1420;direction:ltr;z-index:0}
+#mapView{height:56vh;min-height:320px;border-radius:14px;background:#0d1420 url(scene.jpg) center/cover;direction:ltr;z-index:0;position:relative}
+/* 1.280: desert-scene veil over the unpainted map canvas — opening the map shows the scene, never black, until tiles paint (app.js fades it on idle). */
+#mapVeil{position:absolute;inset:0;border-radius:14px;background:url(scene.jpg) center/cover;z-index:5;pointer-events:none;transition:opacity .35s}
+#mapVeil.gone{opacity:0}
 .maplibregl-map{font-family:inherit}
 .compass{position:absolute;top:12px;left:12px;width:68px;height:68px;border-radius:50%;background:rgba(10,15,26,.85);border:1px solid rgba(217,164,65,.55);z-index:6;pointer-events:none;overflow:visible}
 #compassRing{position:absolute;inset:0;border-radius:50%}

@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>الحارس</title>
+<style>html,body{background:#04060d}</style>
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="maplibre-gl.css">
 </head>
@@ -185,7 +186,7 @@
       <svg class="ic icGold" viewBox="0 0 24 24"><path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2Zm0 0v14m6-12v14" stroke="currentColor" fill="none" stroke-width="1.8" stroke-linejoin="round"/></svg>
       <h2>الخريطة — تعمل بلا إنترنت</h2>
     </div>
-    <div id="mapView"><div id="navDist" class="navDist" style="display:none"></div><div id="compass" class="compass"><div id="compassRing"><span id="cN" class="cN">ش</span><span id="cE" class="cE">ق</span><span id="cS" class="cS">ج</span><span id="cW" class="cW">غ</span></div><div class="compassPin"></div><div class="compassCore"><div id="compassDir">—</div><div id="compassDeg"></div></div></div></div>
+    <div id="mapView"><div id="mapVeil"></div><div id="navDist" class="navDist" style="display:none"></div><div id="compass" class="compass"><div id="compassRing"><span id="cN" class="cN">ش</span><span id="cE" class="cE">ق</span><span id="cS" class="cS">ج</span><span id="cW" class="cW">غ</span></div><div class="compassPin"></div><div class="compassCore"><div id="compassDir">—</div><div id="compassDeg"></div></div></div></div>
     <div class="row">
       <button class="btn small gold" id="btnLayerRoads">طرق</button>
       <button class="btn small" id="btnLayerSat">أقمار</button>
@@ -349,8 +350,7 @@
     <button id="langOptEn" class="langOpt">English <span class="langTick" id="tickEn">✓</span></button>
   </div>
 </div>
-<script src="art.js"></script>
-<script src="style.js"></script>
+<!-- 1.280: art.js (2.3 MB camel sprites) and style.js (map style) no longer block first paint; app.js loads them after the home page is on screen / with the map engine. -->
 <script src="app.js"></script>
 </body>
 </html>
