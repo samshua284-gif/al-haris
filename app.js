@@ -96,7 +96,7 @@ function applyStaticLang(){
    1.143, so the exact-match walker missed it at every version bump and
    the footer never translated. The walker skips #appFooter (above) and
    footerPaint owns its text in both languages. */
-const APP_VERSION='1.301';
+const APP_VERSION='1.302';
 function footerPaint(){const f=$('appFooter');if(f)f.textContent=L('الحارس ','The Guardian ')+APP_VERSION+L(' — مشروع مجاني لكل إنسان، في كل بلد.',' — a free project for every human, in every country.')}
 function localizeStyle(st){
   if(uiLang!=='en'||!st)return st;
@@ -658,10 +658,18 @@ function applyHeadingUp(){if(!headingUp||!mapObj)return;
         (((tb-applyHeadingUp._tbSm+540)%360)-180)*(1-Math.exp(-dtTb/tauTb))+360)%360;
       band=dd<12?Math.min(6,Math.max(3,Math.atan2(Math.max(acc,4),dd)*180/Math.PI/4))
                 :Math.min(3.5,Math.max(1.5,Math.atan2(Math.max(acc,4),dd)*180/Math.PI/6));
-      if(stationary||(typeof ptrGreen!=='undefined'&&ptrGreen)){desired=applyHeadingUp._tbSm;proof=0;rate=60}
+      if(stationary||(typeof ptrGreen!=='undefined'&&ptrGreen)){
+        /* 1.302: corridor lock active — the map holds the anchored
+           green line's bearing exactly (band 2 deg), so map, arrow
+           and line stay fixed together inside the 1.5 m range. */
+        if(!stationary&&typeof ptrLockBrg!=='undefined'&&ptrLockBrg!=null){desired=ptrLockBrg;band=2}
+        else desired=applyHeadingUp._tbSm;
+        proof=0;rate=60}
       else{desired=smHeading;band=10;proof=0;rate=90}
-    }else if(stationary||(typeof ptrGreen!=='undefined'&&ptrGreen)){desired=tb;
-      band=Math.min(12,Math.max(2.5,Math.atan2(Math.max(acc,4),dd)*180/Math.PI));
+    }else if(stationary||(typeof ptrGreen!=='undefined'&&ptrGreen)){
+      if(!stationary&&typeof ptrLockBrg!=='undefined'&&ptrLockBrg!=null){desired=ptrLockBrg;band=2}
+      else{desired=tb;
+        band=Math.min(12,Math.max(2.5,Math.atan2(Math.max(acc,4),dd)*180/Math.PI));}
       proof=0;rate=60}
     else{desired=smHeading;band=3;proof=0;rate=90}
   }
@@ -2533,13 +2541,21 @@ function ensureNavLine(){
          colour under a bright transparent core, so the map shows
          through it and it glows like the arrow itself: luminous
          transparent green while straight, transparent yellow
-         while deviated. */
+         while deviated.
+         1.302 (Hilal's suggestion: widen the line a very little so
+         it continues toward the pin): glow 9->11, core 3->4 — the
+         arrow rides visibly on the line to the pin. Measured
+         against the pure 1.5 m corridor alone, widening plus the
+         corridor as a green HOLD (below) keeps straight green at
+         the 1.301 level while deviation still yellows honestly;
+         the pure corridor delayed yellow/rotation and GPS bias
+         exited it on straight walks. */
       mapObj.addLayer({id:'navlinecase',type:'line',source:'navlinesrc',
         layout:{'line-cap':'round','line-join':'round'},
-        paint:{'line-color':'rgba(255,217,77,.30)','line-width':9,'line-blur':4,'line-dasharray':[2.2,1.6],'line-opacity':.55}});
+        paint:{'line-color':'rgba(255,217,77,.30)','line-width':11,'line-blur':4,'line-dasharray':[2.2,1.6],'line-opacity':.55}});
       mapObj.addLayer({id:'navline',type:'line',source:'navlinesrc',
         layout:{'line-cap':'round','line-join':'round'},
-        paint:{'line-color':'rgba(255,217,77,.60)','line-width':3,'line-dasharray':[2.2,1.6],'line-opacity':.85}});
+        paint:{'line-color':'rgba(255,217,77,.60)','line-width':4,'line-dasharray':[2.2,1.6],'line-opacity':.85}});
       renderNavLine._sig='';renderNavLine._col='';
     }
     return true;
@@ -2604,6 +2620,7 @@ function ptrHeading(){
   return phoneHeading();
 }
 let ptrGreen=false;
+let ptrLockBrg=null; /* 1.302: bearing of the anchored green line while the 1.5 m corridor lock is active (applyHeadingUp reads it) */
 /* 1.271 (Hilal returned to testing: result negative — sometimes the
    green arrow does not appear at all, sometimes it appears AT a
    deviation and vanishes; screenshot 1.26 km, arrow up toward the
@@ -2639,7 +2656,7 @@ function updatePtr(){
      stay after hiding, even inside the frozen arrival zone below
      (which returns before the colour logic). The pointer itself stays,
      only its colour resets; returning to the pin re-earns green. */
-  if(navTargetHidden()){ptrGreen=false;ptr._devVec=null;ptr._fastGreenUntil=0;ptr._alignSince=0;ptr._phDevMax=null;ptr._fySince=0;ptr._fySide=0;ptr._fyHold=0;ptr._fyCorrSince=0;ptr._fyRelSince=0;const hl=ptr.children&&ptr.children[0];if(hl)hl.className='mePtrLine'}
+  if(navTargetHidden()){ptrGreen=false;ptr._corr=null;ptr._corrActive=false;ptrLockBrg=null;ptr._devVec=null;ptr._fastGreenUntil=0;ptr._alignSince=0;ptr._phDevMax=null;ptr._fySince=0;ptr._fySide=0;ptr._fyHold=0;ptr._fyCorrSince=0;ptr._fyRelSince=0;const hl=ptr.children&&ptr.children[0];if(hl)hl.className='mePtrLine'}
   const ploc=(typeof dispLoc!=='undefined'&&dispLoc)?dispLoc:myLoc;
   const tb=brg(ploc.lat,ploc.lng,navTarget.lat,navTarget.lng);
   /* 1.265 (Hilal: after deviating the arrow takes time to turn
@@ -2669,7 +2686,7 @@ function updatePtr(){
      target no longer resets the angle to snap onto it; the arrow
      glides from wherever it points to the new pin. Only the very
      first angle ever is seeded. */
-  if(key!==ptrKey){ptrKey=key;ptrFrozen=false;ptrFrozenKey='';ptrFrozenGeo=null;ptr._nearAlignSince=0;ptrGreen=false;ptr._devVec=null;ptr._fastGreenUntil=0;ptr._alignSince=0;ptr._phDevMax=null;ptr._fySince=0;ptr._fySide=0;ptr._fyHold=0;ptr._fyCorrSince=0;ptr._fyRelSince=0}
+  if(key!==ptrKey){ptrKey=key;ptrFrozen=false;ptrFrozenKey='';ptrFrozenGeo=null;ptr._nearAlignSince=0;ptrGreen=false;ptr._corr=null;ptr._corrActive=false;ptrLockBrg=null;ptr._devVec=null;ptr._fastGreenUntil=0;ptr._alignSince=0;ptr._phDevMax=null;ptr._fySince=0;ptr._fySide=0;ptr._fyHold=0;ptr._fyCorrSince=0;ptr._fyRelSince=0}
   // 1.223 (Hilal's field report, 2026-12-04): inside the arrival zone
   // the bearing is pure GPS wander — the range is a few metres and the
   // fixes wander by metres, so the raw angle flipped side to side and
@@ -2725,7 +2742,12 @@ function updatePtr(){
    if(moveDevS!=null)wit(moveDevS,2);
    if(gpsCourse!=null&&nowT-gpsCourseTs<5000)
      wit(((gpsCourse-tb+540)%360)-180,1);
-   if(ptr._signedSmPh!=null)wit(ptr._signedSmPh,moving?1.5:3);
+   /* 1.302: a brief walking-detector dropout must not triple the
+      phone-front weight mid-walk (swing then flickers the colour);
+      only truly stationary — no walking for 2.5 s — weighs it 3. */
+   if(ptr._signedSmPh!=null)wit(ptr._signedSmPh,
+     (moving||(typeof dispWalking!=='undefined'&&dispWalking)||
+      (ptr._corrWalkTs&&nowT-ptr._corrWalkTs<2500))?1.5:3);
    if(sw>0&&!navTargetHidden()){
      const vx=sx/sw,vy=sy/sw;
      if(!ptr._devVec)ptr._devVec={x:vx,y:vy,ts:nowT};
@@ -2880,6 +2902,152 @@ function updatePtr(){
       }else{ptr._fySince=0;ptr._fySide=0;ptr._fyCorrSince=0}
      }
    }
+   /* 1.302 (Hilal: the arrow does not stay green, it moves a lot
+      without deviating from the path; his order literal: fix the
+      arrow within a 1.5 m range on the green line, and its path,
+      its colour and the line's colour change to yellow after
+      leaving the 1.5 m range). This supersedes his 1.273
+      angle-only choice by his own new order. Walking corridor:
+      the moment green is earned (angle judge / fast-green above)
+      the green line anchors from the displayed position to the
+      pin. While his lateral distance from that line stays within
+      1.5 m the arrow, its colour and the dashed line are FIXED
+      green on the line — compass swing, phone tilt and witness
+      noise cannot flicker it, and the arrow aim is the anchored
+      line bearing itself (below), the map holding the same
+      bearing (applyHeadingUp), so nothing moves.
+      Measured choice (Hilal then asked: or widen the line a very
+      little so it continues toward the pin?): the PURE corridor
+      — yellow only on leaving 1.5 m — delayed yellow on a +30
+      deg deviation from 1.7 s (1.301) to 2.2-3.2 s and map
+      rotation with it, and GPS bias exited it on straight walks
+      (green 0.95 at 3 m fix noise, 0.81 at 5 m, vs 1.00/1.00 in
+      1.301). So the corridor is a green HOLD, never a yellow
+      delay: a real deviation (1.286 fast-yellow hold, or
+      devSm >=19 deg) yellows at once even inside 1.5 m, exactly
+      as 1.301, and leaving the 1.5 m range with sustained
+      deviation evidence yellows shallow drift the angle alone
+      held green forever (+10 deg control). The widened line
+      (glow 11, core 4, above) carries the arrow visibly to the
+      pin. Returning inside 1.5 m re-greens on the same line; a
+      sustained straight correction or parallel walk anchors a
+      NEW green line where he is. Walking
+      away along the line (phone front opposite the pin) exits
+      yellow despite lateral ~0. Sitting is not a path: the
+      corridor suspends and the 1.286 one-second yellow + 1.276
+      frozen map rule exactly as before; a brief walking-detector
+      dropout (<2.5 s, measured common at GPS noise) does not
+      break the lock or swing the arrow to the phone front.
+      Lateral is measured on the displayed position through an
+      alpha-beta (position+velocity) filter gated to ~10 Hz with
+      the raw value as a gate, so single-fix wander cannot exit
+      him, while a real exit still yellows about a second after
+      crossing 1.5 m (simulation, test verify-greenlock-1302). */
+   {const walkingNow3=moving&&(typeof dispWalking!=='undefined'&&dispWalking);
+    /* corridor anchors/exits only on walking proven by BOTH the
+       trail and the raw-fix detector: standing GPS wander can
+       fake either one alone (measured transitions standing). */
+    if(walkingNow3)ptr._corrWalkTs=nowT;
+    if(walkingNow3){if(!ptr._bothWalkSince)ptr._bothWalkSince=nowT}else ptr._bothWalkSince=0;
+    const corrLive=walkingNow3||(ptr._corrWalkTs&&nowT-ptr._corrWalkTs<2500);
+    ptr._corrActive=false;ptrLockBrg=null;
+    if(corrLive&&!navTargetHidden()){
+      const away=ptr._dSmPh!=null&&ptr._dSmPh>=90;
+      let corr=ptr._corr;
+      const anchorHere=()=>{
+        /* Anchor on the average of the last ~8 s of walked trail,
+           not one noisy fix: a single-fix anchor offset by ~1 m
+           shifted the whole corridor and delayed a left exit by
+           ~2 s in simulation. */
+        let aLat=ploc.lat,aLng=ploc.lng;
+        const trA=(ptr._trail||[]).filter(p=>nowT-p.ts<=8000);
+        if(trA.length>=3){aLat=0;aLng=0;for(const p of trA){aLat+=p.lat;aLng+=p.lng}
+          aLat/=trA.length;aLng/=trA.length}
+        ptr._corr={lat:aLat,lng:aLng,
+        brg:brg(aLat,aLng,navTarget.lat,navTarget.lng),
+        out:false,latSm:0,latVel:0,ts:nowT,reSince:0,exitSince:0};return ptr._corr};
+      if(!corr){
+        if(walkingNow3&&ptr._bothWalkSince&&nowT-ptr._bothWalkSince>=4000&&moveRef&&hav(moveRef.lat,moveRef.lng,ploc.lat,ploc.lng)/Math.max(1,(nowT-moveRef.ts)/1000)>=0.9&&ptrGreen&&devSm!=null&&devSm<=10&&!away)corr=anchorHere();
+      }
+      if(corr){
+        const dA=hav(corr.lat,corr.lng,ploc.lat,ploc.lng);
+        const latRaw=dA*Math.sin((((brg(corr.lat,corr.lng,ploc.lat,ploc.lng)-corr.brg+540)%360)-180)*Math.PI/180);
+        if(nowT-(corr.ts||0)>=90){
+          const dtC=Math.min(1,Math.max(0.05,(nowT-(corr.ts||nowT))/1000));corr.ts=nowT;
+          corr.latSm+=corr.latVel*dtC;
+          const rC=latRaw-corr.latSm,stepC=dtC/0.1;
+          corr.latSm+=(1-Math.pow(0.82,stepC))*rC;
+          corr.latVel=Math.max(-2,Math.min(2,corr.latVel+0.012*stepC*rC/0.1));
+        }
+        if(!corr.out){
+          /* Real deviation yellows at once, corridor or not: the
+             1.286 fast-yellow hold and devSm >=19 are honest
+             deviation, never delayed by the 1.5 m hold.
+             Corridor exit needs the 1.5 m crossing AND deviation
+             evidence accumulated 2.5 s: GPS bias alone can carry the
+             displayed dot past 1.5 m on a dead-straight walk
+             (measured: five exits in 50 s at 3 m fix noise), and
+             yellowing there is exactly the flicker he reported;
+             shallow drift sustains devSm >6 for seconds before
+             it crosses, so it still yellows at the crossing.
+             Straight travel silently re-anchors the green line on
+             his actual path instead. */
+          {const dtDev=Math.min(0.5,Math.max(0,(nowT-(corr.devTs||nowT))/1000));corr.devTs=nowT;
+           if(devSm!=null&&devSm>6)corr.devAcc=(corr.devAcc||0)+dtDev;
+           else corr.devAcc=Math.max(0,(corr.devAcc||0)-dtDev*0.5);}
+          const exitCand=Math.abs(latRaw)>1.2&&devSm!=null&&devSm>6&&
+            (corr.devAcc||0)>=2.5&&
+            (Math.abs(corr.latSm)>1.5||Math.abs(corr.latSm+corr.latVel*0.9)>1.5);
+          if(away||ptr._fyHold||(devSm!=null&&devSm>=19)||exitCand){
+            /* Latch the out state ONLY for shallow drift the angle
+               judge would hold green (devSm <=10 at exit); every
+               other exit clears the corridor and the original
+               judge/fast-green rules exactly as 1.301 — an out
+               latch there only blocked earned green and flickered
+               at 4 m fix noise (measured transitions 35). */
+            if(exitCand&&!away&&!ptr._fyHold&&devSm!=null&&devSm<=10){
+              corr.out=true;corr.reSince=0;corr.exitSince=0;
+            }else ptr._corr=null;
+            ptrGreen=false;ptr._fastGreenUntil=0;ptr._alignSince=0;
+            if(devSm!=null&&devSm<19)devSm=19;
+          }else{
+            if(walkingNow3&&devSm!=null&&devSm<=8&&(ptr._dSmPh==null||ptr._dSmPh<=8)&&(moveDevS==null||Math.abs(moveDevS)<=8)&&Math.abs(corr.latSm)>0.8){
+              if(!corr.reSince)corr.reSince=nowT;
+              else if(nowT-corr.reSince>=800)corr=anchorHere();
+            }else if(Math.abs(corr.latSm)<=0.8)corr.reSince=0;
+            ptrGreen=true;ptr._corrActive=true;ptrLockBrg=corr.brg;
+            /* fy timer NOT cleared: a real turn must still fire
+               the 1.286 one-second yellow inside the corridor. */
+          }
+        }else{
+          /* out of the 1.5 m range: yellow until he returns inside
+             the same line, or walks a sustained straight correction
+             / parallel path that anchors a new green line. */
+          ptrGreen=false;
+          if(!away&&((ptr._fastGreenUntil&&nowT<ptr._fastGreenUntil)||
+              (ptr._phDevMax>=30&&ptr._dSmPh!=null&&ptr._dSmPh<=20&&(ptr._phTurned||0)>=15))){
+            /* 1.275 correction proven: new green line at once,
+               corridor must not block the earned green. */
+            corr=anchorHere();
+            ptrGreen=true;ptr._corrActive=true;ptrLockBrg=corr.brg;
+          }else if(!away&&!ptr._fyHold&&Math.abs(corr.latSm)<=1.5){
+            corr.out=false;corr.reSince=0;
+            ptrGreen=true;ptr._corrActive=true;ptrLockBrg=corr.brg;
+            ptr._fyHold=0;ptr._fySince=0;ptr._fySide=0;
+          }else if(walkingNow3&&!away&&devSm!=null&&
+              ((devSm<=6&&(moveDevS==null||Math.abs(moveDevS)<=6))||
+               (ptr._fastGreenUntil&&nowT<ptr._fastGreenUntil&&devSm<=8))){
+            if(!corr.reSince)corr.reSince=nowT;
+            if(nowT-corr.reSince>=1000){
+              corr=anchorHere();
+              ptrGreen=true;ptr._corrActive=true;ptrLockBrg=corr.brg;
+              ptr._fyHold=0;ptr._fySince=0;ptr._fySide=0;
+              }
+          }else corr.reSince=0;
+        }
+      }
+    }
+   }
    ptr._devSm=devSm;
    const line0=ptr.children&&ptr.children[0];
    if(line0)line0.className=ptrGreen?'mePtrLine on':'mePtrLine';
@@ -2946,7 +3114,17 @@ function updatePtr(){
      wander with the fix. The moment real walking is detected the
      aim returns to the pin bearing exactly as before, gliding
      from wherever the arrow points. */
-  const sitAim=((typeof dispWalking!=='undefined'&&!dispWalking)&&ptr._smPh!=null)?ptr._smPh:null;
+  /* 1.302: corridor lock active — the arrow aim is the anchored
+     green line bearing, fixed; a walking-detector dropout must not
+     swing it to the phone front (measured 29 deg of arrow travel
+     on a straight walk in the control). Sitting beyond the dropout
+     grace returns the phone-front aim exactly as 1.277. */
+  const lockAim=(ptr._corrActive&&ptrLockBrg!=null)?ptrLockBrg:null;
+  /* 1.302: sitting aim only when truly stationary — a walking-
+     detector dropout mid-walk swung the arrow to the phone front
+     (29 deg of travel on a straight walk, measured control). */
+  const sitAim=(lockAim==null&&(typeof dispWalking!=='undefined'&&!dispWalking)&&
+    !(ptr._corrWalkTs&&Date.now()-ptr._corrWalkTs<2500)&&ptr._smPh!=null)?ptr._smPh:null;
   // 1.238 (Hilal's report, 2026-12-16: two days earlier the arrow came
   // out with the dot near him): when the FIRST fix for a target already
   // lies inside R — or a new target is armed inside R — the freeze
@@ -2969,7 +3147,7 @@ function updatePtr(){
     ptr.style.opacity=ddPtr<=12?'.25':'1';return}
   if(nearLive||sitAim!=null){ptrFrozenKey='';ptrFrozenGeo=null} // 1.260: re-freeze only once re-aimed (error<=2 above); 1.277: sitting compass aim never freezes
   ptrFrozen=sitAim==null&&inR&&!nearLive;
-  const raw=(sitAim!=null?sitAim:tb)-mapObj.getBearing(); // 1.277: sitting aim = phone front; walking aim = pin
+  const raw=(lockAim!=null?lockAim:(sitAim!=null?sitAim:tb))-mapObj.getBearing(); // 1.302: corridor aim = green line; 1.277: sitting aim = phone front; walking aim = pin
   // 1.248: TIME-based glide (was per-call: while walking, azimuth is
   // steady so calls came only on the 1 s fix and the arrow crept
   // 15-40%/s — seconds late to the pin). Tau by range (near = noisier
