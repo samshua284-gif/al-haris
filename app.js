@@ -96,7 +96,7 @@ function applyStaticLang(){
    1.143, so the exact-match walker missed it at every version bump and
    the footer never translated. The walker skips #appFooter (above) and
    footerPaint owns its text in both languages. */
-const APP_VERSION='1.309';
+const APP_VERSION='1.310';
 function footerPaint(){const f=$('appFooter');if(f)f.textContent=L('الحارس ','The Guardian ')+APP_VERSION+L(' — مشروع مجاني لكل إنسان، في كل بلد.',' — a free project for every human, in every country.')}
 function localizeStyle(st){
   if(uiLang!=='en'||!st)return st;
@@ -2035,13 +2035,24 @@ function openMapAt(lat,lng,kind){
      heading smoothing re-seeds, and the gyro gate re-anchors on
      the next compass+game pair (the still-phone cap then guards
      from the entry heading exactly as 1.307). The newest-place
-     journey counter is untouched (journeyPin below). Signal
-     entry (kind 'w') is NOT touched — Hilal: the signal map is
-     fine, do not touch it without proof. */
-  if(kind!=='w'){
-    const _pi=(state.places||[]).findIndex(p=>p.lat===lat&&p.lng===lng);
+     journey counter is untouched (journeyPin below). */
+  /* 1.310 (Hilal tested the signal map: «تعمل عمل الأماكن
+     المحفوظة والمكان المثبّت الجديد» — the same fault). Signal
+     doors (signal row, hunt best, nearest-signal button, return
+     chip) funnelled in with the select unarmed or armed but
+     ALWAYS with the stale guidance state 1.309 excluded kind
+     'w' from clearing. Signal entry now arms HERE exactly as
+     return-to-place: select 'w' (only when that option exists,
+     so a hunt-best signal with no saved whisper cannot blank
+     the select) and the same fresh guidance state. */
+  {
     const _sel=$('arrowTarget');
-    if(_sel&&_pi>=0)_sel.value='p'+_pi;
+    if(kind==='w'){
+      if(_sel&&(!_sel.options||Array.from(_sel.options).some(o=>o.value==='w'))&&(state.whispers||[]).length)_sel.value='w';
+    }else{
+      const _pi=(state.places||[]).findIndex(p=>p.lat===lat&&p.lng===lng);
+      if(_sel&&_pi>=0)_sel.value='p'+_pi;
+    }
     startedOver=false;
     try{renderArrow();renderHomeArrow()}catch(_){}
     ptrKey='';smHeading=null;calmBeyondSince=0;calmBeyondDir=0;bearingAnimN=0;
