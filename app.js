@@ -93,7 +93,7 @@ function applyStaticLang(){
    1.143, so the exact-match walker missed it at every version bump and
    the footer never translated. The walker skips #appFooter (above) and
    footerPaint owns its text in both languages. */
-const APP_VERSION='1.288';
+const APP_VERSION='1.289';
 function footerPaint(){const f=$('appFooter');if(f)f.textContent=L('الحارس ','The Guardian ')+APP_VERSION+L(' — مشروع مجاني لكل إنسان، في كل بلد.',' — a free project for every human, in every country.')}
 function localizeStyle(st){
   if(uiLang!=='en'||!st)return st;
@@ -828,7 +828,7 @@ function releaseArrivedTarget(){
   const r=arrivTick('rel:'+t.lat.toFixed(5)+','+t.lng.toFixed(5),d,30,55);
   if(r.fired){sel.value='';startedOver=false}
 }
-window.__onLoc=l=>{if(l&&l.lat){if(!fixSane(l))return;if(courseFix&&hav(courseFix.lat,courseFix.lng,l.lat,l.lng)>=6){gpsCourse=brg(courseFix.lat,courseFix.lng,l.lat,l.lng);gpsCourseTs=Date.now();courseFix=l}else if(!courseFix)courseFix=l}myLoc=l;noteDispLoc(l);releaseArrivedTarget();renderArrow();renderPlaces();renderJourney();renderMapUser();renderLocStatus();updateNav();checkPinBells();renderCompass();applyHeadingUp();if(curPage==='map')refreshPackEst()}
+window.__onLoc=l=>{if(l&&l.lat){if(!fixSane(l))return;if(courseFix&&hav(courseFix.lat,courseFix.lng,l.lat,l.lng)>=6){gpsCourse=brg(courseFix.lat,courseFix.lng,l.lat,l.lng);gpsCourseTs=Date.now();courseFix=l}else if(!courseFix)courseFix=l}myLoc=l;noteDispLoc(l);releaseArrivedTarget();renderArrow();renderPlaces();renderJourney();renderMapUser();renderLocStatus();updateNav();checkPinBells();renderCompass();applyHeadingUp();if(curPage==='map')refreshPackEstThrottled()}
 
 /* ---------- actions ---------- */
 $('btnAddPlace').onclick=()=>{
@@ -1855,10 +1855,13 @@ function openMapAt(lat,lng,kind){
   if(myLoc){let o={lat:myLoc.lat,lng:myLoc.lng};(state.places||[]).forEach(p=>{if(hav(myLoc.lat,myLoc.lng,p.lat,p.lng)<=30)o={lat:p.lat,lng:p.lng}});if(hav(o.lat,o.lng,lat,lng)>=1)navLine={oLat:o.lat,oLng:o.lng,tLat:lat,tLng:lng}}
   locCadence();
   openMap();
-  let n=0;
-  const iv=setInterval(()=>{
+  /* 1.289: fly in the same frame when the map already exists (the
+     old 150 ms poll added its whole first tick to every pin tap);
+     poll at 50 ms only while the engine is still loading. */
+  let n=0,iv=null;
+  const go=()=>{
     n++;
-    if(mapObj){clearInterval(iv);
+    if(mapObj){if(iv)clearInterval(iv);
       /* 1.178 (Hilal, field verdict 2026-11-25 10:36): 1.177's zoom cap
          did NOT cure the far-tap black screen, and his second screenshot
          disproved the coverage theory — after pressing «موقعي» the SAME
@@ -1893,8 +1896,9 @@ function openMapAt(lat,lng,kind){
       }
       else mapObj.flyTo({center:[lng,lat],zoom:Math.max(mapObj.getZoom(),14)});
       updateNav();renderCompass();healMapSoon();}
-    else if(n>24)clearInterval(iv);
-  },150);
+    else if(n>72&&iv)clearInterval(iv);
+  };
+  go();if(!mapObj)iv=setInterval(go,50);
 }
 function nearestPlace(){
   const pl=state.places||[];
@@ -1923,6 +1927,18 @@ function nearestPlace(){
 let mapLayerSeq=0;
 function satLineLayer(l){return l.type==='line'&&(l['source-layer']==='transportation'||l['source-layer']==='boundary')}
 function roadOnlyLayer(l){return l.type!=='background'&&l.type!=='symbol'&&!satLineLayer(l)}
+/* 1.289 (Hilal's field video): white building squares stood on the
+   satellite for about a second after switching. The 1.285 switch
+   keeps the painted roads UNDER the arriving raster until its
+   tiles report loaded — but the light fill layers (building
+   hsl(35,8%,85%), building-3d, landuse, park, water…) are opaque
+   pale polygons, so over the satellite they read as white squares
+   for exactly that wait. Fills now hide in the same synchronous
+   block that reveals the raster; the background, road/boundary
+   lines and labels stay as the underlay, so no frame is navy-empty
+   and no pale square ever sits on the satellite. Returning to
+   roads restores every fill via applyMapLayerPaint(false). */
+function satFillLayer(l){return l.type==='fill'||l.type==='fill-extrusion'}
 function mapStyleUnified(){
   const st=JSON.parse(JSON.stringify(window.MAP_STYLE_ROADS));
   st.sources.satimg={type:'raster',tiles:['https://app.local/sat/{z}/{x}/{y}'],tileSize:256,maxzoom:18,attribution:'\u00a9 Esri, Maxar, Earthstar Geographics'};
@@ -1964,22 +1980,34 @@ function refreshMapStyle(){
    script chain — the home scene starts without waiting for it. The
    engine loads the first time the map page is opened; initMap keeps
    its own absence guard as the safety net. */
-let _mapLibState=0;
-function ensureMapLib(){
-  if(window.maplibregl&&window.MAP_STYLE_ROADS){setTimeout(initMap,60);return}
-  if(_mapLibState===1){const iv=setInterval(()=>{if(window.maplibregl&&window.MAP_STYLE_ROADS){clearInterval(iv);setTimeout(initMap,60)}},120);return}
+let _mapLibState=0,_mapLibWaiters=[];
+/* 1.289 (Hilal's last order: speed the map opening): the fixed 60 ms
+   setTimeout before initMap and the 120 ms poll while a preload was
+   in flight were pure waiting on the tap-to-map path. Ready engine
+   opens in the same frame; a tap during preload registers a waiter
+   the preload itself releases the moment both scripts land. */
+function _mapLibDone(ok){
+  _mapLibState=ok?2:0;
+  const w=_mapLibWaiters;_mapLibWaiters=[];
+  w.forEach(f=>{try{f()}catch(e){}});
+}
+function _loadMapLib(){
   _mapLibState=1;
   /* 1.280: style.js (42 KB map style) left the startup chain too; it
      loads here, in parallel with the engine, on first map open. */
-  let left=2;
-  const done=ok=>{if(!ok){_mapLibState=0;setTimeout(initMap,60);return}
-    if(--left===0){_mapLibState=2;setTimeout(initMap,60)}};
+  let left=2,failed=false;
+  const done=ok=>{if(!ok)failed=true;if(--left===0)_mapLibDone(!failed)};
   [['maplibre-gl.js',()=>!!window.maplibregl],['style.js',()=>!!window.MAP_STYLE_ROADS]].forEach(([src,ready])=>{
     if(ready()){done(true);return}
     const sc=document.createElement('script');sc.src=src;
     sc.onload=()=>done(true);sc.onerror=()=>done(false);
     document.body.appendChild(sc);
   });
+}
+function ensureMapLib(){
+  if(window.maplibregl&&window.MAP_STYLE_ROADS){initMap();return}
+  _mapLibWaiters.push(initMap);
+  if(_mapLibState!==1)_loadMapLib();
 }
 /* 1.192: warm the engine script in the background once the home page has
    settled (4 s after startup), so the first map tap of a session no longer
@@ -1988,17 +2016,15 @@ function ensureMapLib(){
    created lazily at first open, exactly as 1.189 intended, and
    ensureMapLib's state machine above already handles a preload in
    flight (state 1) or finished (state 2) when the tap comes. */
-setTimeout(()=>{
-  if(window.maplibregl||_mapLibState!==0)return;
-  _mapLibState=1;
-  let left=2;
-  const done=ok=>{if(!ok){_mapLibState=0;return}if(--left===0)_mapLibState=2};
-  ['maplibre-gl.js','style.js'].forEach(src=>{
-    const sc=document.createElement('script');sc.src=src;
-    sc.onload=()=>done(true);sc.onerror=()=>done(false);
-    document.body.appendChild(sc);
-  });
-},4000);
+/* 1.289: warm at first idle instead of a flat 4 s — the home page
+   paints first (1.288), then the engine parses in idle time, so an
+   early map tap rarely pays the 785 KB script load; the 2.5 s
+   timeout caps the wait on a busy phone. */
+(function(){
+  const warm=()=>{if(!window.maplibregl&&_mapLibState===0)_loadMapLib()};
+  if(typeof requestIdleCallback==='function')requestIdleCallback(warm,{timeout:2500});
+  else setTimeout(warm,1500);
+})();
 function initMap(){
   if(!GN)return;
   if(!window.maplibregl||!window.MAP_STYLE_ROADS){
@@ -2035,9 +2061,16 @@ function initMap(){
       $('mapView').innerHTML='<p class="dim" style="padding:16px">'+L('محرك الخريطة المتجهية (WebGL) لا يعمل على هذا الهاتف.','The vector map engine (WebGL) does not work on this phone.')+'</p>';
     }
   }
-  setTimeout(()=>{if(mapObj)mapObj.resize();renderMapPlaces();renderMapUser()},80);
+  /* 1.289: resize on the next frame (was a flat 80 ms), and the pack
+     card's heavy native scans (listPacks tiles-tree walk, packInfo
+     ~8.6k stat checks) leave the map-opening path entirely — they
+     run just after the map's first painted frame via the same
+     deferral 1.288 proved at boot. The map itself paints first. */
+  const kick=()=>{if(mapObj)try{mapObj.resize()}catch(e){}renderMapPlaces();renderMapUser()};
+  if(typeof requestAnimationFrame==='function')requestAnimationFrame(kick);else setTimeout(kick,0);
   healMapSoon();
-  fillPackCenters();refreshPackEst();renderPacks();renderLocStatus();updatePackButtons();
+  renderLocStatus();updatePackButtons();
+  deferPackWork();
 }
 function setMapLayer(sat){
   if(!mapObj)return;
@@ -2051,6 +2084,12 @@ function setMapLayer(sat){
      unified layer is somehow absent. */
   if(!mapObj.getLayer||!mapObj.getLayer('satimg')){refreshMapStyle();return}
   if(!sat){applyMapLayerPaint(false);return}
+  /* 1.289: pale fills (buildings above all) hide NOW, with the
+     raster reveal — never white squares on the satellite while its
+     tiles load. Lines/labels/background remain the underlay. */
+  window.MAP_STYLE_ROADS.layers.forEach(l=>{
+    if(satFillLayer(l)){try{mapObj.setLayoutProperty(l.id,'visibility','none')}catch(e){}}
+  });
   try{mapObj.setLayoutProperty('satimg','visibility','visible')}catch(e){}
   const t0=Date.now();
   const wait=()=>{
@@ -3166,6 +3205,20 @@ function fillPackCenters(){
   if(cur)sel.value=cur;
   const del=$('btnDelCoords');if(del)del.classList.toggle('hidden',!coordPlace||packDownloading); // 1.228; 1.245: result stays until complete/cancel
   const delS=$('btnDelSearch');if(delS)delS.classList.toggle('hidden',!(searchedPlace||lastSearchQuery)||packDownloading); // 1.236; 1.245
+}
+/* 1.289: every location fix on the open map used to re-run the
+   pack estimate — a native stat-check of ~8.6k tile files on the
+   JS thread, competing with tile painting while the map opens and
+   while he walks. The estimate only changes meaningfully after
+   real movement: refresh at most every 15 s, or sooner after
+   moving 200 m from the last estimate. Direct callers (radius,
+   centre, download buttons) still refresh immediately. */
+let _packEstAt=0,_packEstLoc=null;
+function refreshPackEstThrottled(){
+  const now=Date.now();
+  if(_packEstLoc&&myLoc&&now-_packEstAt<15000&&hav(_packEstLoc.lat,_packEstLoc.lng,myLoc.lat,myLoc.lng)<200)return;
+  _packEstAt=now;_packEstLoc=myLoc?{lat:myLoc.lat,lng:myLoc.lng}:null;
+  refreshPackEst();
 }
 function refreshPackEst(){
   if(!GN||!GN.packInfo)return;
