@@ -96,7 +96,7 @@ function applyStaticLang(){
    1.143, so the exact-match walker missed it at every version bump and
    the footer never translated. The walker skips #appFooter (above) and
    footerPaint owns its text in both languages. */
-const APP_VERSION='1.296';
+const APP_VERSION='1.297';
 function footerPaint(){const f=$('appFooter');if(f)f.textContent=L('الحارس ','The Guardian ')+APP_VERSION+L(' — مشروع مجاني لكل إنسان، في كل بلد.',' — a free project for every human, in every country.')}
 function localizeStyle(st){
   if(uiLang!=='en'||!st)return st;
@@ -168,10 +168,17 @@ function relocalizePlaceNames(){
    to just after the first painted frame; every later language switch
    runs it immediately as before. Guarded so boot + a restored paused
    download queue it once, not twice. */
-let _booted=false,_booting=false,_packWorkQueued=false;
+let _booted=false,_booting=false,_packWorkQueued=false,_packWorkDone=false;
 function deferPackWork(){
-  if(_packWorkQueued)return;_packWorkQueued=true;
-  const run=()=>{_packWorkQueued=false;try{renderPacks()}catch(e){}try{fillPackCenters();refreshPackEst()}catch(e){}try{paintPackResume()}catch(e){}};
+  /* 1.297 (Hilal: map opening takes seconds): this ran on EVERY map
+     open — renderPacks walks the whole tiles tree and packInfo
+     stat-checks ~47k tile files, on the JS thread, double-rAF after
+     the tap, exactly while the map tiles were trying to paint.
+     Boot already queues it once; later changes (download done,
+     language switch) repaint packs directly at their own sites.
+     Once per session is enough. */
+  if(_packWorkQueued||_packWorkDone)return;_packWorkQueued=true;
+  const run=()=>{_packWorkQueued=false;_packWorkDone=true;try{renderPacks()}catch(e){}try{fillPackCenters();refreshPackEst()}catch(e){}try{paintPackResume()}catch(e){}};
   if(typeof requestAnimationFrame==='function')requestAnimationFrame(()=>requestAnimationFrame(run));
   else setTimeout(run,0);
 }
@@ -1831,9 +1838,18 @@ function healMapSoon(){
     try{mapObj.resize();mapObj.triggerRepaint()}catch(e){}
     setTimeout(()=>{
       if(!mapObj||curPage!=='map')return;
-      let loaded=true;
-      try{loaded=mapObj.loaded()&&mapObj.areTilesLoaded()}catch(e){}
-      if(!loaded){try{refreshMapStyle()}catch(e){}}
+      /* 1.297 (Hilal's video: navy seconds, then white, then roads):
+         areTilesLoaded() is false on EVERY open — the hidden
+         satellite source never loads its tiles in roads mode, and
+         offline-missing tiles never load at all — so this reloaded
+         the whole style ~1.5 s after every map opening: white
+         background, every tile re-requested, seconds to repaint.
+         Reloading cannot conjure missing tiles. Only a style that
+         itself never loaded earns the reload; resize+repaint above
+         remains the cure for the stale-view fault of 1.145. */
+      let styleLoaded=true;
+      try{styleLoaded=mapObj.loaded()}catch(e){}
+      if(!styleLoaded){try{refreshMapStyle()}catch(e){}}
     },1200);
   },350);
 }
@@ -1981,7 +1997,7 @@ function mapStyleUnified(){
       if(mapSatMode)l.paint=Object.assign({},l.paint,{'background-color':'#0d1420'});
       layers.push({id:'satimg',type:'raster',source:'satimg',
         layout:{visibility:mapSatMode?'visible':'none'},
-        paint:{'raster-fade-duration':0}});
+        paint:{'raster-fade-duration':0,'raster-opacity':mapSatMode?1:0,'raster-opacity-transition':{duration:0,delay:0}}});
     }else if(roadOnlyLayer(l)||satLineLayer(l)){
       const p=roadOpacityProp(l);
       l.paint=Object.assign({},l.paint,{[p+'-transition']:{duration:0,delay:0}});
@@ -1992,26 +2008,62 @@ function mapStyleUnified(){
   st.layers=layers;
   return st;
 }
+/* 1.297 (Hilal: roads/satellite tap feels slow): classified layer
+   lists are cached once instead of re-walking all 110 style layers
+   and re-deriving types on every tap, and the redundant
+   setLayoutProperty('visibility','visible') per road layer is gone
+   — since 1.290 road layers hide by opacity only, their visibility
+   is never 'none', so ~70 layout writes per tap bought nothing and
+   each one re-ran style layout on the tap frame. */
+let _layerLists=null,_satWarmed=false;
+function layerLists(){
+  if(_layerLists)return _layerLists;
+  const bg=[],road=[],line=[],fill=[];
+  window.MAP_STYLE_ROADS.layers.forEach(l=>{
+    if(l.type==='background')bg.push(l);
+    else if(satFillLayer(l)){fill.push(l);road.push(l)}
+    else if(roadOnlyLayer(l))road.push(l);
+    else if(satLineLayer(l))line.push(l);
+  });
+  _layerLists={bg:bg,road:road,line:line,fill:fill};
+  return _layerLists;
+}
 function applyMapLayerPaint(sat){
   if(!mapObj||!mapObj.getLayer||!mapObj.getLayer('satimg'))return false;
-  window.MAP_STYLE_ROADS.layers.forEach(l=>{
-    try{
-      if(l.type==='background')
-        mapObj.setPaintProperty(l.id,'background-color',sat?'#0d1420':((l.paint&&l.paint['background-color'])||'#f8f4f0'));
-      else if(roadOnlyLayer(l)){
-        /* 1.290: opacity, never visibility — buckets stay prepared,
-           so the squares return in the same frame as the tap. */
-        mapObj.setLayoutProperty(l.id,'visibility','visible');
-        mapObj.setPaintProperty(l.id,roadOpacityProp(l),roadOpacityValue(l,sat));
-      }
-      else if(satLineLayer(l))
-        mapObj.setPaintProperty(l.id,'line-opacity',sat?0.45:((l.paint&&l.paint['line-opacity']!==undefined)?l.paint['line-opacity']:1));
-    }catch(e){}
-  });
-  try{mapObj.setLayoutProperty('satimg','visibility',sat?'visible':'none')}catch(e){}
+  const L=layerLists();
+  L.bg.forEach(l=>{try{mapObj.setPaintProperty(l.id,'background-color',sat?'#0d1420':((l.paint&&l.paint['background-color'])||'#f8f4f0'))}catch(e){}});
+  /* 1.290: opacity, never visibility — buckets stay prepared,
+     so the squares return in the same frame as the tap. */
+  L.road.forEach(l=>{try{mapObj.setPaintProperty(l.id,roadOpacityProp(l),roadOpacityValue(l,sat))}catch(e){}});
+  L.line.forEach(l=>{try{mapObj.setPaintProperty(l.id,'line-opacity',sat?0.45:((l.paint&&l.paint['line-opacity']!==undefined)?l.paint['line-opacity']:1))}catch(e){}});
+  /* 1.297: once warmed (see warmSatTiles), the raster stays
+     visible at opacity 0 under the roads instead of visibility
+     'none', so its tiles stay loaded and every later switch is a
+     paint change in the tap frame, both directions. */
+  try{
+    if(sat||_satWarmed)mapObj.setLayoutProperty('satimg','visibility','visible');
+    mapObj.setPaintProperty('satimg','raster-opacity',sat?1:0);
+  }catch(e){}
   return true;
 }
+/* 1.297: after the roads first reach idle, warm the satellite
+   tiles in the background at opacity 0 under the painted roads.
+   The first satellite tap then no longer pays the whole raster
+   tile load from disk; it is the same paint change as every
+   later switch. Roads paint first — warming never competes
+   with the opening frame. */
+function warmSatTiles(){
+  if(!mapObj||mapSatMode||_satWarmed)return;
+  _satWarmed=true;
+  try{
+    mapObj.setLayoutProperty('satimg','visibility','visible');
+    mapObj.setPaintProperty('satimg','raster-opacity',0);
+  }catch(e){_satWarmed=false}
+}
 function refreshMapStyle(){
+  /* 1.297: a fresh style drops the warmed raster tiles; forget
+     the warm flag so the next idle warms them again. */
+  _satWarmed=false;
   if(mapObj)mapObj.setStyle(localizeStyle(mapStyleUnified()));
 }
 /* 1.189: the map engine (803 KB of code) no longer rides the startup
@@ -2026,6 +2078,15 @@ let _mapLibState=0,_mapLibWaiters=[];
    the preload itself releases the moment both scripts land. */
 function _mapLibDone(ok){
   _mapLibState=ok?2:0;
+  /* 1.297: register the Arabic shaping plugin the moment the
+     engine lands (idle warm included) instead of at map creation —
+     its 417 KB worker load then happens in idle time, not between
+     the map tap and the first Arabic label. initMap keeps its own
+     guard as the safety net. */
+  if(ok){try{
+    if(maplibregl.getRTLTextPluginStatus&&maplibregl.getRTLTextPluginStatus()==='unavailable')
+      maplibregl.setRTLTextPlugin('https://app.local/rtl-text.js', true);
+  }catch(e){}}
   const w=_mapLibWaiters;_mapLibWaiters=[];
   w.forEach(f=>{try{f()}catch(e){}});
 }
@@ -2083,7 +2144,8 @@ function initMap(){
         attributionControl:false /* 1.246: no info button/text on the map (roads + satellite) at Hilal's order; source credit stays in the text below the map */,minZoom:7,maxZoom:18});
       mapObj.addControl(new maplibregl.NavigationControl({showCompass:false}));
       mapObj.on('load',()=>{mapStyleOk=true;renderMapPlaces();renderMapUser()});
-      mapObj.on('style.load',()=>{updateNav();renderMapUser()});
+      mapObj.once('idle',()=>{warmSatTiles()}); /* 1.297 */
+      mapObj.on('style.load',()=>{updateNav();renderMapUser();try{mapObj.once('idle',()=>{warmSatTiles()})}catch(e){}}); /* 1.297 re-warm */
       mapObj.on('rotate',()=>{if(!mapGesturing){rotDart();updatePtr()}});
       /* 1.265: track real user gestures (originalEvent) so heading-up
          bearing writes never fight pinch zoom/pan/rotate. */
@@ -2127,22 +2189,39 @@ function setMapLayer(sat){
      tiles load. Lines/labels/background remain the underlay.
      1.290: hide by opacity 0, not visibility, so returning to
      roads restores them instantly (see roadOpacityProp). */
-  window.MAP_STYLE_ROADS.layers.forEach(l=>{
-    if(satFillLayer(l)){try{mapObj.setPaintProperty(l.id,roadOpacityProp(l),0)}catch(e){}}
-  });
-  try{mapObj.setLayoutProperty('satimg','visibility','visible')}catch(e){}
+  layerLists().fill.forEach(l=>{try{mapObj.setPaintProperty(l.id,roadOpacityProp(l),0)}catch(e){}});
+  try{
+    mapObj.setLayoutProperty('satimg','visibility','visible');
+    mapObj.setPaintProperty('satimg','raster-opacity',1);
+  }catch(e){}
+  /* 1.297: warmed tiles are already loaded — finish in the tap
+     frame. Otherwise finish on the source's own loaded event
+     instead of a 150 ms first check plus 100 ms polling, which
+     added up to a quarter second after the tiles were ready;
+     the poll remains only as a 50 ms safety net with the same
+     4 s cap and the same stale-sequence guard. The vacuous-true
+     trap is avoided by requiring a sourcedata event for satimg
+     reporting loaded, or a poll check after requests register. */
+  let satReady=false;
+  try{satReady=_satWarmed&&mapObj.isSourceLoaded('satimg')}catch(e){}
+  if(satReady){applyMapLayerPaint(true);return}
   const t0=Date.now();
+  let finished=false;
+  const finish=()=>{if(finished)return;finished=true;applyMapLayerPaint(true)};
+  const onData=e=>{
+    if(seq!==mapLayerSeq||!mapSatMode||!mapObj){try{mapObj&&mapObj.off('sourcedata',onData)}catch(_){}return}
+    if(e&&e.sourceId==='satimg'&&e.isSourceLoaded){try{mapObj.off('sourcedata',onData)}catch(_){}finish()}
+  };
+  try{mapObj.on('sourcedata',onData)}catch(e){}
   const wait=()=>{
-    if(seq!==mapLayerSeq||!mapSatMode||!mapObj)return;
+    if(finished)return;
+    if(seq!==mapLayerSeq||!mapSatMode||!mapObj){try{mapObj&&mapObj.off('sourcedata',onData)}catch(_){}return}
     let loaded=false;
     try{loaded=mapObj.isSourceLoaded('satimg')}catch(e){}
-    if(loaded||Date.now()-t0>4000){applyMapLayerPaint(true);return}
-    setTimeout(wait,100);
+    if(loaded||Date.now()-t0>4000){try{mapObj.off('sourcedata',onData)}catch(_){}finish();return}
+    setTimeout(wait,50);
   };
-  /* First check after a beat: before the engine registers the tile
-     requests, isSourceLoaded can read vacuously true and the roads
-     would hide over an unpainted raster — the very flash. */
-  setTimeout(wait,150);
+  setTimeout(wait,50);
 }
 /* 1.189 (Hilal's rule): the map can only HIDE a place — deletion lives
    in Saved Places alone. A hidden place stays saved; showing it again
@@ -2210,8 +2289,15 @@ function navTargetHidden(){
   }
   return hidden;
 }
+let _placesSig=null;
 function renderMapPlaces(){
   if(!mapObj||placeEditOpen)return;
+  /* 1.297: reopening the map rebuilt every pin marker (DOM +
+     popup) even when nothing changed. Same places, same language,
+     same visible count: the standing markers are already right. */
+  const sig=uiLang+'|'+JSON.stringify((state.places||[]).map(p=>[p.name,p.lat,p.lng,p.hidden?1:0,p.savedAt||0]));
+  if(sig===_placesSig&&mapMarkers.length===(state.places||[]).filter(p=>!p.hidden).length)return;
+  _placesSig=sig;
   mapMarkers.forEach(m=>m.remove());mapMarkers=[];
   (state.places||[]).forEach(p=>{
     if(p.hidden)return;
