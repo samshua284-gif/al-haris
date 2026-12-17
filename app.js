@@ -96,7 +96,7 @@ function applyStaticLang(){
    1.143, so the exact-match walker missed it at every version bump and
    the footer never translated. The walker skips #appFooter (above) and
    footerPaint owns its text in both languages. */
-const APP_VERSION='1.307';
+const APP_VERSION='1.308';
 function footerPaint(){const f=$('appFooter');if(f)f.textContent=L('الحارس ','The Guardian ')+APP_VERSION+L(' — مشروع مجاني لكل إنسان، في كل بلد.',' — a free project for every human, in every country.')}
 function localizeStyle(st){
   if(uiLang!=='en'||!st)return st;
@@ -532,10 +532,11 @@ function scheduleAzRender(){
    (measured in simulation). No game sensor: old raw
    behaviour, nothing worse. */
 /*1307 gate start*/
-let gameAz=null,gameAzTs=0,headAnchor=null,gameAnchor=null,gatedHeading=null,headStableVal=null,headStableSince=0;
+let gameAz=null,gameAzTs=0,headAnchor=null,gameAnchor=null,gatedHeading=null,headStableVal=null,headStableSince=0,gameStableVal=null,gameStableSince=0;
 function signedDiff(a,b){return ((a-b+540)%360)-180}
 window.__onGameAz=g=>{if(!isFinite(g))return;const now=Date.now();
   if(gameAzTs&&now-gameAzTs>3000&&gatedHeading!=null){headAnchor=gatedHeading;gameAnchor=+g;headStableVal=null}
+  if(gameStableVal==null||Math.abs(signedDiff(+g,gameStableVal))>2){gameStableVal=+g;gameStableSince=now}
   gameAz=+g;gameAzTs=now;
   if(headAnchor==null&&gatedHeading!=null){headAnchor=gatedHeading;gameAnchor=gameAz}};
 window.__onAz=a=>{if(!isFinite(a))return;const now=Date.now();let use=+a;
@@ -547,6 +548,19 @@ window.__onAz=a=>{if(!isFinite(a))return;const now=Date.now();let use=+a;
       if(headStableVal==null||Math.abs(signedDiff(use,headStableVal))>2){headStableVal=use;headStableSince=now}
       if(Math.abs(diff)<=6){gatedHeading=use;
         if(Math.abs(diff)<=3&&now-headStableSince>=1500){headAnchor=use;gameAnchor=gameAz}}
+      /* 1.308 (Hilal: sitting/walking lost, map does not head
+         with the pin — yellow slanted line at 505 m). If the
+         anchor itself was taken during a magnetic disturbance,
+         the cap held the heading offset forever: compass back
+         to true, diff >6 for good, map slanted, arrow yellow
+         facing the pin. A compass AND game azimuth both stable
+         4.5 s (phone truly still, compass settled — longer than
+         any stable stretch in his still-phone video, ~3 s at
+         the disturbed value) re-anchors to the settled compass,
+         so the map heads with the pin again. A slewing compass
+         or a turning phone resets a stability clock and the
+         1.307 cap rules exactly as before. */
+      else if(now-headStableSince>=4500&&now-gameStableSince>=4500){headAnchor=use;gameAnchor=gameAz;gatedHeading=use}
       else gatedHeading=(allowed+6*Math.sign(diff)+360)%360;
       use=gatedHeading;
     }
@@ -726,7 +740,24 @@ function applyHeadingUp(){if(!headingUp||!mapObj)return;
     else{desired=tb+(typeof ptrDevSigned==='undefined'?(((smHeading-tb+540)%360)-180):(ptrDevSigned||0));band=3;proof=0;rate=60}
   }
   if(phoneFront&&navTarget&&myLoc&&!navTargetHidden()){
-    desired=smHeading;band=3;proof=600;rate=90; /* 1.306 stable literal phone front: 3 deg band + 600 ms sustained proof for small errors so compass swing cannot sway the map walking; large turns bypass proof below; identical sitting/walking */
+    /* 1.308 (Hilal: the map does not head with the pin; fix it
+       with the green stability — the map heads with the pin
+       when straight, sitting and walking). Straight (green,
+       the one colour judge) the desired bearing is the PIN
+       bearing itself — corridor line if locked, smoothed pin
+       bearing near, pin bearing far — so map, arrow and line
+       sit up together and phone swing/compass offset cannot
+       slant them (walking straight swing: map range 6.7 -> 0
+       deg in simulation). Deviated (yellow) his 1.305 rule
+       stands untouched: map with the phone front, arrow to
+       the pin counter to it, 3 deg band + 600 ms proof. */
+    if(typeof ptrGreen!=='undefined'&&ptrGreen){
+      const gloc=(typeof dispLoc!=='undefined'&&dispLoc)?dispLoc:myLoc;
+      desired=(typeof ptrLockBrg!=='undefined'&&ptrLockBrg!=null)?ptrLockBrg
+        :(near&&applyHeadingUp._tbSm!=null?applyHeadingUp._tbSm
+        :brg(gloc.lat,gloc.lng,navTarget.lat,navTarget.lng));
+      band=near?band:1.2;proof=0;rate=90;
+    }else{desired=smHeading;band=3;proof=(document.getElementById('mePtr')&&document.getElementById('mePtr')._fyHold)?0:600;rate=90} /* 1.308: fast-yellow hold is already sustained proof — map rotates at once, no second 600 ms wait */ /* 1.306 stable literal phone front, deviated only since 1.308 */
   }
   if(mapObj.getBearing)lastBearingApplied=mapObj.getBearing(); /* 1.306: judge from the map's ACTUAL bearing, never a stale/frozen applied value */
   const err=((desired-lastBearingApplied+540)%360)-180;
@@ -2866,7 +2897,21 @@ function updatePtr(){
         wherever he is; drifting at a shallow angle far away
         yellows by its angle, not by metres. */
      if(devSm<=10)ptrGreen=true;
-     else if(devSm>=19)ptrGreen=false;
+     else if(devSm>=19){
+       /* 1.308: walking, GPS-chord noise spikes devSm to ~19-20
+          briefly on a straight walk (measured yellow episodes
+          at devSm 19.0-19.9, phone front <10), so walking
+          devSm 19-25 must sustain 250 ms to yellow; >=25 (a
+          real large deviation, e.g. walking -40 with phone at
+          the pin) yellows at once, and the fast-yellow below
+          yellows ordinary deviations long before either.
+          Sitting >=19 yellows at once as before. */
+       const walkingJudge=moving||(typeof dispWalking!=='undefined'&&dispWalking);
+       if(!walkingJudge||devSm>=25)ptrGreen=false;
+       else{if(!ptr._dev19Since)ptr._dev19Since=nowT;
+         if(nowT-ptr._dev19Since>=250)ptrGreen=false}
+     }
+     if(devSm<19)ptr._dev19Since=0;
      /* 1.275 (Hilal: «جميل جدا لكن عند الانحراف وتعديل المسار
         يتأخر الأخضر في الظهور»). The travel witnesses lag a
         correction by design (12 m / 6 m chords still hold the
@@ -2942,7 +2987,7 @@ function updatePtr(){
         hold releases when the deviation truly ends, and the
         normal judge / fast-green re-earns green on return. */
      {const phS=ptr._signedSmPh;
-      const evPh=phS!=null&&Math.abs(phS)>=15?phS:null;
+      const evPh=phS!=null&&Math.abs(phS)>=14?phS:null; /* 1.308: 14 so a sitting -15 turn (smoothed front asymptotes to 15) still yellows; walking corroboration below protects swing */
       const ev=evPh; /* travel-only evidence measured and rejected: 6 m chord noise fired it on straight compass-offset walks and held yellow; phone-held-at-pin deviation still yellows by the base judge */
       const pinYellow=side=>{ptrGreen=false;ptr._fastGreenUntil=0;ptr._alignSince=0;
         ptr._fyDev=side*Math.max(19,Math.min(30,Math.abs(ev!=null?ev:19)));
@@ -2993,7 +3038,29 @@ function updatePtr(){
              already deviated when green was earned (compass
              offset) never turned, so the timer can never fire on
              it however long it sits above 15 deg. */
-          const corr=evPh!=null&&(ptr._phTurned||0)>=15;
+          /* 1.308 (Hilal: walking very good, but the green of
+             arrow and line does not stay green). Measured cause:
+             walking, the phone front alone fired this yellow —
+             slow arm swing +-35 deg (above 15 deg over a second
+             a side, turned) yellowed every swing on a dead-
+             straight walk (green 0.69, 40 transitions in 50 s).
+             Walking, the ground truth is travel: the fast
+             yellow now needs travel corroboration on the same
+             side (short chord >=5 deg, or the combined judge
+             >=11 deg), or the phone deviation sustained 2.3 s
+             (a swing side lasts ~1.5 s; a real deviation does
+             not come back). Sitting is unchanged: the phone
+             front is the deviation and fires at the second.
+             Measured: slow swing green 0.69 -> 0.95; deviation
+             +-30/+-20 yellow at 2.0-2.3 s (was 1.7-2.1, and
+             -20 no longer lags the +20 side); shallow +10 and
+             phone-at-pin deviation unchanged. */
+          const corr=evPh!=null&&(!walkingNow2
+            ?((ptr._phTurned||0)>=15||nowT-ptr._fySince>=2300)
+            :((ptr._phTurned||0)>=15&&(
+            (moveDevS!=null&&Math.sign(moveDevS)===side&&Math.abs(moveDevS)>=5)||
+            (devSm!=null&&devSm>=11&&ptrDevSigned!=null&&Math.sign(ptrDevSigned)===side)||
+            nowT-ptr._fySince>=2300)));
           if(corr&&!walkingNow2){ptr._fyHold=side;pinYellow(side)}
           else if(corr){
             if(!ptr._fyCorrSince)ptr._fyCorrSince=nowT;
@@ -3096,7 +3163,7 @@ function updatePtr(){
           {const dtDev=Math.min(0.5,Math.max(0,(nowT-(corr.devTs||nowT))/1000));corr.devTs=nowT;
            if(devSm!=null&&devSm>6)corr.devAcc=(corr.devAcc||0)+dtDev;
            else corr.devAcc=Math.max(0,(corr.devAcc||0)-dtDev*0.5);}
-          const exitCand=Math.abs(latRaw)>1.2&&devSm!=null&&devSm>6&&
+          const exitCand=Math.abs(latRaw)>1.5&& /* 1.308: his 1.5 m range literal — GPS bias past 1.2 m exited the corridor on straight walks (measured); shallow drift still yellows at the same time */devSm!=null&&devSm>6&&
             (corr.devAcc||0)>=2.5&&
             (Math.abs(corr.latSm)>1.5||Math.abs(corr.latSm+corr.latVel*0.9)>1.5);
           if(away||ptr._fyHold||(devSm!=null&&devSm>=19)||exitCand){
