@@ -93,7 +93,7 @@ function applyStaticLang(){
    1.143, so the exact-match walker missed it at every version bump and
    the footer never translated. The walker skips #appFooter (above) and
    footerPaint owns its text in both languages. */
-const APP_VERSION='1.284';
+const APP_VERSION='1.285';
 function footerPaint(){const f=$('appFooter');if(f)f.textContent=L('الحارس ','The Guardian ')+APP_VERSION+L(' — مشروع مجاني لكل إنسان، في كل بلد.',' — a free project for every human, in every country.')}
 function localizeStyle(st){
   if(uiLang!=='en'||!st)return st;
@@ -1871,24 +1871,62 @@ function nearestPlace(){
   pl.forEach(p=>{const d=hav(myLoc.lat,myLoc.lng,p.lat,p.lng);if(d<nd2){nd2=d;near=p}if(d>30&&d<bd){bd=d;best=p}});
   return best||near;
 }
-function satStyle(){
-  const base=window.MAP_STYLE_ROADS;
-  const st=JSON.parse(JSON.stringify(base));
-  st.sources.satimg={type:'raster',tiles:['https://app.local/sat/{z}/{x}/{y}'],tileSize:256,maxzoom:18,attribution:'© Esri, Maxar, Earthstar Geographics'};
-  const keep=[{id:'satimg',type:'raster',source:'satimg'}];
-  base.layers.forEach(l=>{
-    if(l.type==='symbol')keep.push(JSON.parse(JSON.stringify(l)));
-    else if(l.type==='line'&&(l['source-layer']==='transportation'||l['source-layer']==='boundary')){
-      const c=JSON.parse(JSON.stringify(l));
-      c.paint=Object.assign({},c.paint,{'line-opacity':0.45});
-      keep.push(c);
+/* 1.285 (Hilal's field video): switching roads -> satellite flashed
+   for about a second — navy background and road lines only, the
+   "reflection" he filmed. Cause: setStyle threw the painted roads
+   away instantly, and the satellite style has no background layer,
+   so until the raster tiles arrived the canvas showed the navy
+   container under the surviving line/symbol layers; the raster
+   fade-in then blended over it. Fix: ONE unified style carries
+   both layers from the start and switching never calls setStyle.
+   The satellite raster sits right above the background with
+   raster-fade-duration 0; heading to satellite makes it visible
+   UNDER the still-painted roads and only hides the road-only
+   layers once the satellite source reports its tiles loaded, so
+   there is no frame with neither map painted. Heading back shows
+   the roads and hides the raster in the same synchronous block
+   (the vector source never unloaded), so that direction is
+   instant too. Rapid toggling is sequenced: a stale wait can
+   never hide the roads after he has already switched back. */
+let mapLayerSeq=0;
+function satLineLayer(l){return l.type==='line'&&(l['source-layer']==='transportation'||l['source-layer']==='boundary')}
+function roadOnlyLayer(l){return l.type!=='background'&&l.type!=='symbol'&&!satLineLayer(l)}
+function mapStyleUnified(){
+  const st=JSON.parse(JSON.stringify(window.MAP_STYLE_ROADS));
+  st.sources.satimg={type:'raster',tiles:['https://app.local/sat/{z}/{x}/{y}'],tileSize:256,maxzoom:18,attribution:'\u00a9 Esri, Maxar, Earthstar Geographics'};
+  const layers=[];
+  st.layers.forEach(l=>{
+    layers.push(l);
+    if(l.type==='background'){
+      if(mapSatMode)l.paint=Object.assign({},l.paint,{'background-color':'#0d1420'});
+      layers.push({id:'satimg',type:'raster',source:'satimg',
+        layout:{visibility:mapSatMode?'visible':'none'},
+        paint:{'raster-fade-duration':0}});
+    }else if(mapSatMode){
+      if(roadOnlyLayer(l))l.layout=Object.assign({},l.layout,{visibility:'none'});
+      else if(satLineLayer(l))l.paint=Object.assign({},l.paint,{'line-opacity':0.45});
     }
   });
-  st.layers=keep;
+  st.layers=layers;
   return st;
 }
+function applyMapLayerPaint(sat){
+  if(!mapObj||!mapObj.getLayer||!mapObj.getLayer('satimg'))return false;
+  window.MAP_STYLE_ROADS.layers.forEach(l=>{
+    try{
+      if(l.type==='background')
+        mapObj.setPaintProperty(l.id,'background-color',sat?'#0d1420':((l.paint&&l.paint['background-color'])||'#f8f4f0'));
+      else if(roadOnlyLayer(l))
+        mapObj.setLayoutProperty(l.id,'visibility',sat?'none':'visible');
+      else if(satLineLayer(l))
+        mapObj.setPaintProperty(l.id,'line-opacity',sat?0.45:((l.paint&&l.paint['line-opacity']!==undefined)?l.paint['line-opacity']:1));
+    }catch(e){}
+  });
+  try{mapObj.setLayoutProperty('satimg','visibility',sat?'visible':'none')}catch(e){}
+  return true;
+}
 function refreshMapStyle(){
-  if(mapObj)mapObj.setStyle(localizeStyle(mapSatMode?satStyle():window.MAP_STYLE_ROADS));
+  if(mapObj)mapObj.setStyle(localizeStyle(mapStyleUnified()));
 }
 /* 1.189: the map engine (803 KB of code) no longer rides the startup
    script chain — the home scene starts without waiting for it. The
@@ -1944,7 +1982,7 @@ function initMap(){
         maplibregl.setRTLTextPlugin('https://app.local/rtl-text.js', true);
     }catch(e){}
     try{
-      mapObj=new maplibregl.Map({container:'mapView',style:localizeStyle(window.MAP_STYLE_ROADS),
+      mapObj=new maplibregl.Map({container:'mapView',style:localizeStyle(mapStyleUnified()),
         center:myLoc?[myLoc.lng,myLoc.lat]:[57.83,22.38],zoom:11,
         attributionControl:false /* 1.246: no info button/text on the map (roads + satellite) at Hilal's order; source credit stays in the text below the map */,minZoom:7,maxZoom:18});
       mapObj.addControl(new maplibregl.NavigationControl({showCompass:false}));
@@ -1971,10 +2009,29 @@ function initMap(){
 }
 function setMapLayer(sat){
   if(!mapObj)return;
+  const seq=++mapLayerSeq;
   mapSatMode=sat;
-  refreshMapStyle();
   $('btnLayerRoads').classList.toggle('gold',!sat);
   $('btnLayerSat').classList.toggle('gold',sat);
+  /* 1.285: no setStyle on switch (see mapStyleUnified) — visibility
+     only, roads painted underneath until the satellite tiles are
+     truly loaded. Fallback to a full style refresh only if the
+     unified layer is somehow absent. */
+  if(!mapObj.getLayer||!mapObj.getLayer('satimg')){refreshMapStyle();return}
+  if(!sat){applyMapLayerPaint(false);return}
+  try{mapObj.setLayoutProperty('satimg','visibility','visible')}catch(e){}
+  const t0=Date.now();
+  const wait=()=>{
+    if(seq!==mapLayerSeq||!mapSatMode||!mapObj)return;
+    let loaded=false;
+    try{loaded=mapObj.isSourceLoaded('satimg')}catch(e){}
+    if(loaded||Date.now()-t0>4000){applyMapLayerPaint(true);return}
+    setTimeout(wait,100);
+  };
+  /* First check after a beat: before the engine registers the tile
+     requests, isSourceLoaded can read vacuously true and the roads
+     would hide over an unpainted raster — the very flash. */
+  setTimeout(wait,150);
 }
 /* 1.189 (Hilal's rule): the map can only HIDE a place — deletion lives
    in Saved Places alone. A hidden place stays saved; showing it again
