@@ -96,7 +96,7 @@ function applyStaticLang(){
    1.143, so the exact-match walker missed it at every version bump and
    the footer never translated. The walker skips #appFooter (above) and
    footerPaint owns its text in both languages. */
-const APP_VERSION='1.308';
+const APP_VERSION='1.309';
 function footerPaint(){const f=$('appFooter');if(f)f.textContent=L('الحارس ','The Guardian ')+APP_VERSION+L(' — مشروع مجاني لكل إنسان، في كل بلد.',' — a free project for every human, in every country.')}
 function localizeStyle(st){
   if(uiLang!=='en'||!st)return st;
@@ -2017,6 +2017,38 @@ function openMapAt(lat,lng,kind){
      heading back to a place shows it again via focusPlaceAt. */
   if(kind==='w')hideAllPlacePins();else focusPlaceAt(lat,lng);
   navTarget={lat:lat,lng:lng};navKind=kind||'place';
+  /* 1.309 (Hilal's field verdict: «في العودة إلى مكان مثبّت نجاح
+     مبهر في الجلوس والمشي، وعند الذهاب من الأماكن المحفوظة
+     والمكان المثبّت الجديد هنا يحدث الخلل»). The three entries
+     funnelled into this function with DIFFERENT arming state:
+     the return chip alone set the return-target select to the
+     place (and cleared startedOver) before opening, while the
+     saved-places row and the newest-place card never did — and
+     every entry carried whatever guidance state the last session
+     left behind (gyro-gate anchor taken during a magnetic
+     disturbance, colour/corridor verdicts for another heading),
+     so the same pin could open slanted/yellow from one door and
+     pin-up/green from another. Place entry is now armed HERE,
+     centrally, exactly as the return chip armed it, with fresh
+     guidance state: the select points at this place, the colour
+     judge re-earns from the live witnesses (ptrKey reset), the
+     heading smoothing re-seeds, and the gyro gate re-anchors on
+     the next compass+game pair (the still-phone cap then guards
+     from the entry heading exactly as 1.307). The newest-place
+     journey counter is untouched (journeyPin below). Signal
+     entry (kind 'w') is NOT touched — Hilal: the signal map is
+     fine, do not touch it without proof. */
+  if(kind!=='w'){
+    const _pi=(state.places||[]).findIndex(p=>p.lat===lat&&p.lng===lng);
+    const _sel=$('arrowTarget');
+    if(_sel&&_pi>=0)_sel.value='p'+_pi;
+    startedOver=false;
+    try{renderArrow();renderHomeArrow()}catch(_){}
+    ptrKey='';smHeading=null;calmBeyondSince=0;calmBeyondDir=0;bearingAnimN=0;
+    applyHeadingUp._tbSm=null;applyHeadingUp._tbKey='';applyHeadingUp._ts=0;
+    headAnchor=null;gameAnchor=null;gatedHeading=null;
+    headStableVal=null;gameStableVal=null;
+  }
   if(!journeyPin||journeyPin.lat!==lat||journeyPin.lng!==lng)journeyPin=null;
   /* 1.160: open a LINE SESSION for the along-track counter — the origin is
      the saved place he is standing on (<=30 m) when there is one (the
