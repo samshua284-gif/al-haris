@@ -96,7 +96,7 @@ function applyStaticLang(){
    1.143, so the exact-match walker missed it at every version bump and
    the footer never translated. The walker skips #appFooter (above) and
    footerPaint owns its text in both languages. */
-const APP_VERSION='1.302';
+const APP_VERSION='1.303';
 function footerPaint(){const f=$('appFooter');if(f)f.textContent=L('الحارس ','The Guardian ')+APP_VERSION+L(' — مشروع مجاني لكل إنسان، في كل بلد.',' — a free project for every human, in every country.')}
 function localizeStyle(st){
   if(uiLang!=='en'||!st)return st;
@@ -665,13 +665,13 @@ function applyHeadingUp(){if(!headingUp||!mapObj)return;
         if(!stationary&&typeof ptrLockBrg!=='undefined'&&ptrLockBrg!=null){desired=ptrLockBrg;band=2}
         else desired=applyHeadingUp._tbSm;
         proof=0;rate=60}
-      else{desired=smHeading;band=10;proof=0;rate=90}
+      else{desired=(typeof ptrDevSigned!=='undefined'&&ptrDevSigned!=null)?applyHeadingUp._tbSm+ptrDevSigned:smHeading;band=3;proof=0;rate=60}
     }else if(stationary||(typeof ptrGreen!=='undefined'&&ptrGreen)){
       if(!stationary&&typeof ptrLockBrg!=='undefined'&&ptrLockBrg!=null){desired=ptrLockBrg;band=2}
       else{desired=tb;
         band=Math.min(12,Math.max(2.5,Math.atan2(Math.max(acc,4),dd)*180/Math.PI));}
       proof=0;rate=60}
-    else{desired=smHeading;band=3;proof=0;rate=90}
+    else{desired=(typeof ptrDevSigned!=='undefined'&&ptrDevSigned!=null)?tb+ptrDevSigned:smHeading;band=3;proof=0;rate=60}
   }
   const err=((desired-lastBearingApplied+540)%360)-180;
   if(Math.abs(err)<=band){calmBeyondSince=0;calmBeyondDir=0;bearingAnimN=0;applyHeadingUp._ts=now;return}
@@ -2620,6 +2620,7 @@ function ptrHeading(){
   return phoneHeading();
 }
 let ptrGreen=false;
+let ptrDevSigned=null; /* 1.303: signed true deviation, the one number driving map+arrow */
 let ptrLockBrg=null; /* 1.302: bearing of the anchored green line while the 1.5 m corridor lock is active (applyHeadingUp reads it) */
 /* 1.271 (Hilal returned to testing: result negative — sometimes the
    green arrow does not appear at all, sometimes it appears AT a
@@ -2656,7 +2657,7 @@ function updatePtr(){
      stay after hiding, even inside the frozen arrival zone below
      (which returns before the colour logic). The pointer itself stays,
      only its colour resets; returning to the pin re-earns green. */
-  if(navTargetHidden()){ptrGreen=false;ptr._corr=null;ptr._corrActive=false;ptrLockBrg=null;ptr._devVec=null;ptr._fastGreenUntil=0;ptr._alignSince=0;ptr._phDevMax=null;ptr._fySince=0;ptr._fySide=0;ptr._fyHold=0;ptr._fyCorrSince=0;ptr._fyRelSince=0;const hl=ptr.children&&ptr.children[0];if(hl)hl.className='mePtrLine'}
+  if(navTargetHidden()){ptrGreen=false;globalThis.ptrDevSigned=null;ptr._corr=null;ptr._corrActive=false;ptrLockBrg=null;ptr._devVec=null;ptr._fastGreenUntil=0;ptr._alignSince=0;ptr._phDevMax=null;ptr._fySince=0;ptr._fySide=0;ptr._fyHold=0;ptr._fyCorrSince=0;ptr._fyRelSince=0;const hl=ptr.children&&ptr.children[0];if(hl)hl.className='mePtrLine'}
   const ploc=(typeof dispLoc!=='undefined'&&dispLoc)?dispLoc:myLoc;
   const tb=brg(ploc.lat,ploc.lng,navTarget.lat,navTarget.lng);
   /* 1.265 (Hilal: after deviating the arrow takes time to turn
@@ -2686,7 +2687,7 @@ function updatePtr(){
      target no longer resets the angle to snap onto it; the arrow
      glides from wherever it points to the new pin. Only the very
      first angle ever is seeded. */
-  if(key!==ptrKey){ptrKey=key;ptrFrozen=false;ptrFrozenKey='';ptrFrozenGeo=null;ptr._nearAlignSince=0;ptrGreen=false;ptr._corr=null;ptr._corrActive=false;ptrLockBrg=null;ptr._devVec=null;ptr._fastGreenUntil=0;ptr._alignSince=0;ptr._phDevMax=null;ptr._fySince=0;ptr._fySide=0;ptr._fyHold=0;ptr._fyCorrSince=0;ptr._fyRelSince=0}
+  if(key!==ptrKey){ptrKey=key;ptrFrozen=false;ptrFrozenKey='';ptrFrozenGeo=null;ptr._nearAlignSince=0;ptrGreen=false;globalThis.ptrDevSigned=null;ptr._corr=null;ptr._corrActive=false;ptrLockBrg=null;ptr._devVec=null;ptr._fastGreenUntil=0;ptr._alignSince=0;ptr._phDevMax=null;ptr._fySince=0;ptr._fySide=0;ptr._fyHold=0;ptr._fyCorrSince=0;ptr._fyRelSince=0}
   // 1.223 (Hilal's field report, 2026-12-04): inside the arrival zone
   // the bearing is pure GPS wander — the range is a few metres and the
   // fixes wander by metres, so the raw angle flipped side to side and
@@ -2756,7 +2757,7 @@ function updatePtr(){
      const aD=1-Math.exp(-dtD/0.85);
      ptr._devVec.x+=(vx-ptr._devVec.x)*aD;
      ptr._devVec.y+=(vy-ptr._devVec.y)*aD;
-     devSm=Math.abs(Math.atan2(ptr._devVec.x,ptr._devVec.y)*180/Math.PI);
+     globalThis.ptrDevSigned=Math.atan2(ptr._devVec.x,ptr._devVec.y)*180/Math.PI;devSm=Math.abs(globalThis.ptrDevSigned);
      /* 1.273 (Hilal's choice: «الأخضر بالزاوية فقط بلا مترين»).
         The 2 m lateral rule of 1.271/1.272 is deleted whole — no
         line, no corridor, no return-inside-2 m. The one smoothed
@@ -3049,6 +3050,18 @@ function updatePtr(){
     }
    }
    ptr._devSm=devSm;
+   /* 1.303 ONE SOLUTION (Hilal: tired, one final solution, no
+      successive patches): one signed deviation number drives
+      colour, arrow and map together. It is the smoothed witness
+      vector above (travel-dominant), never the raw phone front,
+      so phone swing/compass offset cannot exaggerate a small
+      deviation. Map desired bearing = pin bearing + this signed
+      deviation; arrow screen angle = pin bearing - map bearing
+      = -this deviation, applied in the same frame (below), so
+      map and arrow move together by exactly the true deviation
+      and never counter-rotate in sequence or overshoot it. */
+   if(ptr._devVec)globalThis.ptrDevSigned=Math.atan2(ptr._devVec.x,ptr._devVec.y)*180/Math.PI;
+   if(ptrGreen)globalThis.ptrDevSigned=0;
    const line0=ptr.children&&ptr.children[0];
    if(line0)line0.className=ptrGreen?'mePtrLine on':'mePtrLine';
    if(typeof navLinePaint==='function')navLinePaint();
@@ -3164,7 +3177,12 @@ function updatePtr(){
   const dtP=Math.min(0.034,dtRaw);
   ptr._ts=nowMs;
   let ptrErr=0;
-  if(ptrSmooth==null)ptrSmooth=raw;
+  /* 1.303: walking far from the pin the arrow takes the map's
+     bearing in the SAME frame (no glide lag): the old tau-0.4
+     glide let the map rotate first and the arrow swing back
+     seconds later, the counter-rotation Hilal saw, exaggerated
+     beyond a small deviation. Near/sitting keep their glide. */
+  if(ptrSmooth==null||(sitAim==null&&ddPtr>=25&&(typeof dispWalking!=='undefined'&&dispWalking)))ptrSmooth=raw;
   else{
     ptrErr=((raw-ptrSmooth+540)%360)-180;
     let tau=ddPtr<=12?(Math.abs(ptrErr)>45?0.25:0.9):(ddPtr<25?0.35:0.4); // 1.264: <=12 m re-aim slow vs wander, fast reflection
