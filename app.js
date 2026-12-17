@@ -93,7 +93,7 @@ function applyStaticLang(){
    1.143, so the exact-match walker missed it at every version bump and
    the footer never translated. The walker skips #appFooter (above) and
    footerPaint owns its text in both languages. */
-const APP_VERSION='1.287';
+const APP_VERSION='1.288';
 function footerPaint(){const f=$('appFooter');if(f)f.textContent=L('الحارس ','The Guardian ')+APP_VERSION+L(' — مشروع مجاني لكل إنسان، في كل بلد.',' — a free project for every human, in every country.')}
 function localizeStyle(st){
   if(uiLang!=='en'||!st)return st;
@@ -156,6 +156,22 @@ function relocalizePlaceNames(){
   if(changed){GN&&GN.savePlaces(JSON.stringify(pl));state.places=pl}
   return changed;
 }
+/* 1.288 (Hilal's choice: speed the home page opening): the pack work
+   setLang used to run synchronously at boot — renderPacks (native
+   listPacks walks the whole tiles tree for its size) and
+   refreshPackEst (native packInfo stat-checks every tile of the
+   default 500 km pack, ~8.6k files) — sat on the first-paint path
+   for a hidden map page. On the boot call only, that work is deferred
+   to just after the first painted frame; every later language switch
+   runs it immediately as before. Guarded so boot + a restored paused
+   download queue it once, not twice. */
+let _booted=false,_booting=false,_packWorkQueued=false;
+function deferPackWork(){
+  if(_packWorkQueued)return;_packWorkQueued=true;
+  const run=()=>{_packWorkQueued=false;try{renderPacks()}catch(e){}try{fillPackCenters();refreshPackEst()}catch(e){}try{paintPackResume()}catch(e){}};
+  if(typeof requestAnimationFrame==='function')requestAnimationFrame(()=>requestAnimationFrame(run));
+  else setTimeout(run,0);
+}
 function setLang(l){
   uiLang=l;try{localStorage.setItem('uiLang',l)}catch(e){}
   document.documentElement.lang=l;document.documentElement.dir=(l==='en'?'ltr':'rtl');
@@ -172,14 +188,21 @@ function setLang(l){
   // a custom text is returned unchanged in both languages, so
   // refilling never loses his own words.
   setupFilled=false;
-  try{refresh()}catch(e){}
+  const boot=!_booted;_booted=true;_booting=boot;
+  // 1.288: boot already ran refresh() once before this initial call
+  // (Arabic, the static language); setLang('ar') no longer repeats the
+  // whole bridge+render pass. English boot still refreshes to repaint
+  // dynamic texts in English. Setup fields were filled by that first
+  // refresh, so keep setupFilled true instead of refilling at 2.5 s.
+  if(boot&&l==='ar'){if(state.name!==undefined||state.template!==undefined)setupFilled=true}
+  else try{refresh()}catch(e){}
   // 1.212: refresh() has just reloaded the authoritative places from the
   // native store — re-name auto-default pins into the new language,
   // persist, and repaint the name-bearing views refresh() already drew
   // with the old names (the target menu's change-signature includes the
   // names, so renderPlaces rebuilds it; map popups are rebuilt too).
   try{if(relocalizePlaceNames()){renderPlaces();renderHome();renderJourney();try{renderMapPlaces()}catch(_){}try{renderArrow();renderHomeArrow()}catch(_){}}}catch(e){}
-  try{renderPacks()}catch(e){}
+  if(boot)deferPackWork();else try{renderPacks()}catch(e){}
   try{paintPackToggle()}catch(e){}
   try{paintPlacesToggle()}catch(e){}
   try{paintReturnToggle()}catch(e){} // 1.250
@@ -187,7 +210,7 @@ function setLang(l){
   try{discoveryPaint()}catch(e){}
   try{footerPaint()}catch(e){}
   try{renderLocStatus()}catch(e){}
-  try{fillPackCenters();refreshPackEst()}catch(e){}
+  if(!boot)try{fillPackCenters();refreshPackEst()}catch(e){}
   // 1.229 (Hilal's report): search/coords/name/delete texts are dynamic
   // state, not static nodes — repaint their messages in the new language
   // and re-fetch place names in it (interim display is coordinates only,
@@ -195,6 +218,7 @@ function setLang(l){
   try{relocalizePackFeature()}catch(e){}
   try{paintPackResume()}catch(e){} // 1.245
   if(typeof mapObj!=='undefined'&&mapObj)try{refreshMapStyle()}catch(e){}
+  _booting=false;
 }
 
 
@@ -3107,7 +3131,7 @@ function relocalizePackFeature(){
   // name fetches for the new language so switching retries while online,
   // then repaint (renderPacks re-requests any name still needed).
   Object.keys(packNameCache).forEach(k=>{if(!packNameCache[k]&&k.endsWith('|'+uiLang))delete packNameCache[k]});
-  if(typeof renderPacks==='function')try{renderPacks()}catch(e){}
+  if(!_booting&&typeof renderPacks==='function')try{renderPacks()}catch(e){} // 1.288: boot defers it
   if(coordPlace&&coordPlace.nameLang!==uiLang&&GN&&GN.reversePlace){
     if(packCoordMsgKind==='centre')packCoordMsgArg='fetching';
     paintPackCoordMsg();
@@ -3389,7 +3413,7 @@ function restorePackResume(){
   $('packCenter').value=(kind==='search'&&searchedPlace)?'search':(kind==='coords'&&coordPlace)?'coords':kind;
   if(searchedPlace){packSearchMsgKind='centre';paintPackSearchMsg()}
   if(coordPlace){packCoordMsgKind='centre';packCoordMsgArg='';paintPackCoordMsg()}
-  paintPackResume();refreshPackEst();
+  paintPackResume();if(!_booted)deferPackWork();else refreshPackEst(); // 1.288
   return true;
 }
 function startPackJob(job){

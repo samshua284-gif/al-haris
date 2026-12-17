@@ -6,7 +6,9 @@
 <title>الحارس</title>
 <style>html,body{background:#0a1428}</style>
 <link rel="stylesheet" href="style.css">
-<link rel="stylesheet" href="maplibre-gl.css">
+<!-- 1.288: maplibre-gl.css (65 KB, map page only) no longer blocks first paint; it loads in parallel and applies when ready, long before the map is opened. -->
+<link rel="stylesheet" href="maplibre-gl.css" media="print" onload="this.media='all'">
+<link rel="preload" as="script" href="app.js">
 </head>
 <body>
 
@@ -29,7 +31,7 @@
   </header>
 
   <section class="card scenecard">
-    <div id="sceneWrap"><img id="sceneBg" src="scene.jpg" alt=""><div id="caravan"></div>
+    <div id="sceneWrap"><img id="sceneBg" src="scene.jpg" alt="" fetchpriority="high"><div id="caravan"></div>
       <div class="heroBar">
         <span id="animState">قافلتك تمشي…</span>
       </div>

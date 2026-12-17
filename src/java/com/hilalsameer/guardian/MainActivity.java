@@ -94,7 +94,6 @@ public class MainActivity extends Activity {
         // GuardianTheme for the whole life of the activity, and paint
         // the window navy as a belt to the theme's braces.
         getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0xFF0A1428));
-        requestPerms();
         web = new WebView(this);
         // 1.282: any pre-paint moment of the WebView itself is the
         // same visible navy as the launch window, never black.
@@ -208,6 +207,7 @@ public class MainActivity extends Activity {
         web.addJavascriptInterface(new Bridge(), "GN");
         setContentView(web);
         web.loadUrl("https://app.local/index.html");
+        requestPerms(); // 1.288: after load starts, not before the WebView exists
         // 1.204: the direct-send verdict receiver (see directPress below).
         try {
             android.content.IntentFilter dsf = new android.content.IntentFilter(DS_ACTION);
