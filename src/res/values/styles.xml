@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 1.282 (Hilal: black screen at app open, unchanged by 1.280):
+         the stock Theme.Material.NoActionBar window background is
+         black, and Android 12+ shows it (with the icon) as the launch
+         splash until the first frame. This theme is the same Material
+         NoActionBar, only the window and splash backgrounds are the
+         app's visible navy, so opening shows navy, never black. -->
+    <style name="GuardianTheme" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#0A1428</item>
+        <item name="android:windowSplashScreenBackground">#0A1428</item>
+    </style>
+</resources>

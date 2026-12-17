@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.hilalsameer.guardian"
-    android:versionCode="282"
-    android:versionName="1.281">
+    android:versionCode="283"
+    android:versionName="1.282">
 
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="34" />
 
@@ -26,7 +26,7 @@
         android:label="الحارس"
         android:icon="@drawable/icon"
         android:allowBackup="false"
-        android:theme="@android:style/Theme.Material.NoActionBar">
+        android:theme="@style/GuardianTheme">
 
         <activity
             android:name=".MainActivity"

@@ -86,16 +86,19 @@ public class MainActivity extends Activity {
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
-        // 1.185: the manifest theme is the launch theme (dusk splash as the
-        // window background, shown by the system from the moment the icon
-        // is tapped until the first frame). Restore the stock theme now,
-        // before any view exists, so the running app is unchanged.
-        setTheme(android.R.style.Theme_Material_NoActionBar);
+        // 1.282 (Hilal: black screen unchanged at open): the manifest
+        // theme GuardianTheme carries a navy window/splash background.
+        // The old code reverted to the stock Material theme here —
+        // whose window background is black — before the WebView ever
+        // painted, which is exactly the black he kept seeing. Keep
+        // GuardianTheme for the whole life of the activity, and paint
+        // the window navy as a belt to the theme's braces.
+        getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0xFF0A1428));
         requestPerms();
         web = new WebView(this);
-        // 1.185: any pre-paint moment of the WebView itself takes the
-        // page's own deep navy (#04060d), never black.
-        web.setBackgroundColor(0xFF04060D);
+        // 1.282: any pre-paint moment of the WebView itself is the
+        // same visible navy as the launch window, never black.
+        web.setBackgroundColor(0xFF0A1428);
         WebSettings ws = web.getSettings();
         ws.setJavaScriptEnabled(true);
         ws.setDomStorageEnabled(true);

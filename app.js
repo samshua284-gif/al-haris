@@ -93,7 +93,7 @@ function applyStaticLang(){
    1.143, so the exact-match walker missed it at every version bump and
    the footer never translated. The walker skips #appFooter (above) and
    footerPaint owns its text in both languages. */
-const APP_VERSION='1.281';
+const APP_VERSION='1.282';
 function footerPaint(){const f=$('appFooter');if(f)f.textContent=L('الحارس ','The Guardian ')+APP_VERSION+L(' — مشروع مجاني لكل إنسان، في كل بلد.',' — a free project for every human, in every country.')}
 function localizeStyle(st){
   if(uiLang!=='en'||!st)return st;
@@ -1859,7 +1859,6 @@ function refreshMapStyle(){
    its own absence guard as the safety net. */
 let _mapLibState=0;
 function ensureMapLib(){
-  showMapVeil();
   if(window.maplibregl&&window.MAP_STYLE_ROADS){setTimeout(initMap,60);return}
   if(_mapLibState===1){const iv=setInterval(()=>{if(window.maplibregl&&window.MAP_STYLE_ROADS){clearInterval(iv);setTimeout(initMap,60)}},120);return}
   _mapLibState=1;
@@ -1874,23 +1873,6 @@ function ensureMapLib(){
     sc.onload=()=>done(true);sc.onerror=()=>done(false);
     document.body.appendChild(sc);
   });
-}
-/* 1.280: the map-opening black moment — a desert-scene veil covers the
-   canvas from the tap until MapLibre reports idle (tiles painted),
-   then fades. If idle never comes (no tiles downloaded), the veil
-   lifts after 4 s so the honest empty map shows. Reopening an
-   already-painted map does not veil again. */
-let _veilT=null;
-function showMapVeil(){
-  const v=$('mapVeil');if(!v)return;
-  if(mapObj&&mapStyleOk)return;
-  v.classList.remove('gone');
-  if(_veilT)clearTimeout(_veilT);
-  _veilT=setTimeout(hideMapVeil,4000);
-}
-function hideMapVeil(){
-  const v=$('mapVeil');if(v)v.classList.add('gone');
-  if(_veilT){clearTimeout(_veilT);_veilT=null}
 }
 /* 1.192: warm the engine script in the background once the home page has
    settled (4 s after startup), so the first map tap of a session no longer
@@ -1913,7 +1895,7 @@ setTimeout(()=>{
 function initMap(){
   if(!GN)return;
   if(!window.maplibregl||!window.MAP_STYLE_ROADS){
-    hideMapVeil();$('mapView').innerHTML='<p class="dim" style="padding:16px">'+L('تعذّر تحميل محرك الخريطة على هذا الهاتف.','The map engine could not load on this phone.')+'</p>';
+    $('mapView').innerHTML='<p class="dim" style="padding:16px">'+L('تعذّر تحميل محرك الخريطة على هذا الهاتف.','The map engine could not load on this phone.')+'</p>';
     fillPackCenters();refreshPackEst();renderPacks();renderLocStatus();updatePackButtons();
     return;
   }
@@ -1930,7 +1912,6 @@ function initMap(){
         attributionControl:false /* 1.246: no info button/text on the map (roads + satellite) at Hilal's order; source credit stays in the text below the map */,minZoom:7,maxZoom:18});
       mapObj.addControl(new maplibregl.NavigationControl({showCompass:false}));
       mapObj.on('load',()=>{mapStyleOk=true;renderMapPlaces();renderMapUser()});
-      mapObj.on('idle',hideMapVeil); // 1.280: tiles painted — lift the veil
       mapObj.on('style.load',()=>{updateNav();renderMapUser()});
       mapObj.on('rotate',()=>{if(!mapGesturing){rotDart();updatePtr()}});
       /* 1.265: track real user gestures (originalEvent) so heading-up
