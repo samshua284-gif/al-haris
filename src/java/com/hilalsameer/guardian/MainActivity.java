@@ -355,19 +355,31 @@ public class MainActivity extends Activity {
     private static final int DS_PERM_RC = 9;
     private final Object dsLock = new Object();
     private boolean dsActive = false;
-    private int dsToken = 0, dsExpected = 0, dsArrived = 0;
+    private int dsToken = 0;
     private String dsKind = "sos";
+    /* 1.279: per-recipient verdict bookkeeping for the bounded
+       in-press retry (see G.dsRcptRetryable). dsParts = parts per
+       recipient; dsOk/dsArrived/dsFail are indexed by recipient. */
+    private String dsText = "";
+    private java.util.List<String> dsRcpts = new java.util.ArrayList<>();
+    private int dsParts = 0, dsAttempt = 1;
+    private int[] dsOk = new int[0], dsArrived = new int[0], dsFail = new int[0];
+    private java.util.List<Integer> dsRetryRcpts = new java.util.ArrayList<>();
     private final android.os.Handler dsHandler = new android.os.Handler(android.os.Looper.getMainLooper());
     private final Runnable dsTimeout = () -> {
         String js = null;
         synchronized (dsLock) {
-            if (dsActive) { dsActive = false; js = directResultJs(dsKind, false, -1); }
+            if (dsActive) {
+                dsActive = false;
+                dsHandler.removeCallbacks(this.dsRetry);
+                js = directResultJs(dsKind, false, -1);
+            }
         }
         if (js != null) postJs(js);
     };
     private final android.content.BroadcastReceiver dsReceiver = new android.content.BroadcastReceiver() {
         @Override public void onReceive(Context c, Intent i) {
-            onDirectSent(i.getIntExtra("tk", -1), getResultCode());
+            onDirectSent(i.getIntExtra("tk", -1), i.getIntExtra("rc", -1), getResultCode());
         }
     };
 
@@ -380,18 +392,76 @@ public class MainActivity extends Activity {
         return "window.__onDirectResult&&window.__onDirectResult('" + kind + "'," + ok + "," + code + ")";
     }
 
-    private void onDirectSent(int tk, int resultCode) {
+    private android.app.PendingIntent dsSentIntent(int rc) {
+        Intent i = new Intent(DS_ACTION).setPackage(getPackageName());
+        i.putExtra("tk", dsToken);
+        i.putExtra("rc", rc);
+        return android.app.PendingIntent.getBroadcast(this,
+                7000 + rc * 1000 + (dsToken % 1000), i,
+                android.app.PendingIntent.FLAG_UPDATE_CURRENT
+                        | android.app.PendingIntent.FLAG_IMMUTABLE);
+    }
+
+    /* 1.279: the bounded in-press retry. Fires only for recipients the
+       radio rejected outright (zero parts accepted, transient code —
+       G.dsRcptRetryable); the page still shows «جارٍ الإرسال…», so
+       Hilal's one press simply succeeds instead of demanding a second. */
+    private final Runnable dsRetry = () -> {
+        String js = null;
+        synchronized (dsLock) {
+            if (!dsActive) return;
+            dsAttempt++;
+            for (int rc : dsRetryRcpts) {
+                dsOk[rc] = 0; dsArrived[rc] = 0; dsFail[rc] = 0;
+                int p = G.sendOnceTo(this, dsRcpts.get(rc), dsText, dsSentIntent(rc));
+                if (p < 0) { dsArrived[rc] = dsParts; dsFail[rc] = 15; }
+                else dsParts = p;
+            }
+            dsRetryRcpts.clear();
+            dsHandler.removeCallbacks(dsTimeout);
+            dsHandler.postDelayed(dsTimeout, 45000);
+            js = dsEvaluateLocked();
+        }
+        if (js != null) postJs(js);
+    };
+
+    /* Caller holds dsLock. Returns the verdict JS when the press is
+       finished, or null while verdicts are still arriving or a retry
+       is scheduled. The decision waits for EVERY part's verdict, so a
+       retry can never race a part that was actually accepted. */
+    private String dsEvaluateLocked() {
+        for (int rc = 0; rc < dsRcpts.size(); rc++)
+            if (dsArrived[rc] < dsParts) return null;
+        java.util.List<Integer> retry = new java.util.ArrayList<>();
+        int firstFail = 0;
+        for (int rc = 0; rc < dsRcpts.size(); rc++) {
+            if (dsFail[rc] != 0) {
+                if (firstFail == 0) firstFail = dsFail[rc];
+                if (G.dsRcptRetryable(dsOk[rc], dsFail[rc], dsAttempt)) retry.add(rc);
+            }
+        }
+        if (!retry.isEmpty()) {
+            dsRetryRcpts = retry;
+            dsHandler.removeCallbacks(dsTimeout);
+            dsHandler.postDelayed(dsRetry, G.dsRetryDelayMs(dsAttempt));
+            return null;
+        }
+        dsActive = false;
+        dsHandler.removeCallbacks(dsTimeout);
+        dsHandler.removeCallbacks(dsRetry);
+        return directResultJs(dsKind, firstFail == 0, firstFail);
+    }
+
+    private void onDirectSent(int tk, int rc, int resultCode) {
         String js = null;
         synchronized (dsLock) {
             if (!dsActive || tk != dsToken) return; // stale or duplicate verdict
-            if (resultCode != Activity.RESULT_OK) {
-                dsActive = false;
-                js = directResultJs(dsKind, false, resultCode);
-            } else if (++dsArrived >= dsExpected) {
-                dsActive = false;
-                js = directResultJs(dsKind, true, 0);
-            }
-            if (!dsActive) dsHandler.removeCallbacks(dsTimeout);
+            if (rc < 0 || rc >= dsRcpts.size()) return;
+            if (dsArrived[rc] >= dsParts) return; // duplicate verdict
+            dsArrived[rc]++;
+            if (resultCode == Activity.RESULT_OK) dsOk[rc]++;
+            else if (dsFail[rc] == 0) dsFail[rc] = resultCode;
+            js = dsEvaluateLocked();
         }
         if (js != null) postJs(js);
     }
@@ -411,16 +481,23 @@ public class MainActivity extends Activity {
                 return "needperm";
             String text = G.fillTemplate(this, safe ? G.safeTemplate(this) : G.template(this));
             dsToken++;
-            Intent i = new Intent(DS_ACTION).setPackage(getPackageName());
-            i.putExtra("tk", dsToken);
-            android.app.PendingIntent pi = android.app.PendingIntent.getBroadcast(this,
-                    7000 + (dsToken % 500), i,
-                    android.app.PendingIntent.FLAG_UPDATE_CURRENT
-                            | android.app.PendingIntent.FLAG_IMMUTABLE);
-            int expected = G.sendOnce(this, text, pi);
-            if (expected <= 0) return "sendfail";
             dsKind = safe ? "safe" : "sos";
-            dsExpected = expected; dsArrived = 0; dsActive = true;
+            dsText = text;
+            dsRcpts = G.recipients(this);
+            dsAttempt = 1;
+            dsRetryRcpts.clear();
+            int n = dsRcpts.size();
+            dsOk = new int[n]; dsArrived = new int[n]; dsFail = new int[n];
+            dsParts = 0; dsActive = true;
+            boolean anySubmitted = false;
+            for (int rc = 0; rc < n; rc++) {
+                int p = G.sendOnceTo(this, dsRcpts.get(rc), text, dsSentIntent(rc));
+                if (p < 0) { dsFail[rc] = 15; }
+                else { dsParts = p; anySubmitted = true; }
+            }
+            if (!anySubmitted) { dsActive = false; return "sendfail"; }
+            for (int rc = 0; rc < n; rc++)
+                if (dsFail[rc] != 0) dsArrived[rc] = dsParts;
             // A stale safe_pending from the retired bow is superseded by
             // this very press — the all-clear no longer waits for a signal.
             if (safe) G.p(this).edit().putBoolean("safe_pending", false).apply();

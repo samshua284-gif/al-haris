@@ -695,13 +695,51 @@ public class G {
     public static int sendOnce(Context c, String text, android.app.PendingIntent sentIntent) {
         List<String> rcpts = recipients(c);
         if (rcpts.isEmpty()) return 0;
+        int total = 0;
+        for (String r : rcpts) {
+            int p = sendOnceTo(c, r, text, sentIntent);
+            if (p < 0) return -1;
+            total += p;
+        }
+        return total;
+    }
+
+    /* 1.279 (Hilal's report: «أنا بخير» failed on the first press with
+       error 17 — network error at send time — and succeeded on the
+       second press): the first submission wakes a sleeping radio/IMS
+       registration and is rejected, the next one goes through. The fix
+       is a bounded retry INSIDE the same press: only when the radio
+       explicitly rejected the message and NO part of it was accepted
+       for that recipient (so nothing was delivered and a resend cannot
+       duplicate a delivered message), only for transient radio codes,
+       at most DS_MAX_ATTEMPTS submissions in total. A success is never
+       resent, a permanent rejection (airplane mode, FDN, short-code
+       block, explicit network refusal) is never retried, and nothing
+       is ever sent without the press — one press, one delivered
+       message. sendOnceTo is the per-recipient unit so a recipient
+       who already received it is never sent it again. */
+    public static final int DS_MAX_ATTEMPTS = 3;
+    public static boolean dsTransient(int code) {
+        // 1 generic, 4 no service, 9 radio not available, 16 modem,
+        // 17 network error at send time, 30 retry failed.
+        return code == 1 || code == 4 || code == 9 || code == 16
+                || code == 17 || code == 30;
+    }
+    public static boolean dsRcptRetryable(int okParts, int failCode, int attempt) {
+        return okParts == 0 && attempt < DS_MAX_ATTEMPTS && dsTransient(failCode);
+    }
+    public static long dsRetryDelayMs(int attempt) {
+        return attempt <= 1 ? 4000 : 10000;
+    }
+    public static int sendOnceTo(Context c, String rcpt, String text,
+                                 android.app.PendingIntent sentIntent) {
         try {
             SmsManager sm = sendManager(c);
             ArrayList<String> parts = sm.divideMessage(text);
             ArrayList<android.app.PendingIntent> sentIntents = new ArrayList<>();
             for (int i = 0; i < parts.size(); i++) sentIntents.add(sentIntent);
-            for (String r : rcpts) sm.sendMultipartTextMessage(r, null, parts, sentIntents, null);
-            return parts.size() * rcpts.size();
+            sm.sendMultipartTextMessage(rcpt, null, parts, sentIntents, null);
+            return parts.size();
         } catch (Exception e) { return -1; }
     }
 
