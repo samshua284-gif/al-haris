@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 1.287 (Hilal: at app open the icon shows in the centre):
+     Android 12+ always puts an icon in the centre of its launch
+     splash; with no windowSplashScreenAnimatedIcon it uses the
+     launcher icon. This blank navy shape replaces it, and the icon
+     background colour is the same navy, so the centre is plain navy
+     matching the splash background - no visible icon, no black.
+     The launcher icon itself (@drawable/icon) is untouched. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <solid android:color="#0A1428" />
+    <size android:width="240dp" android:height="240dp" />
+</shape>

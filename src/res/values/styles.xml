@@ -9,5 +9,11 @@
     <style name="GuardianTheme" parent="@android:style/Theme.Material.NoActionBar">
         <item name="android:windowBackground">#0A1428</item>
         <item name="android:windowSplashScreenBackground">#0A1428</item>
+        <!-- 1.287: no icon in the centre of the launch splash. The
+             animated-icon slot gets a blank navy shape and its
+             background the same navy, so the centre matches the
+             splash background exactly. -->
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/splash_blank</item>
+        <item name="android:windowSplashScreenIconBackgroundColor">#0A1428</item>
     </style>
 </resources>
