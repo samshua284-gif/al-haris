@@ -378,15 +378,75 @@ public class MainActivity extends Activity {
     private int dsParts = 0, dsAttempt = 1;
     private int[] dsOk = new int[0], dsArrived = new int[0], dsFail = new int[0];
     private java.util.List<Integer> dsRetryRcpts = new java.util.ArrayList<>();
+    /* 1.283 (Hilal: the message hangs on «جارٍ الإرسال…»): 1.279 waited
+       for EVERY part's verdict before deciding, but when the radio
+       rejects a multipart message it may verdict only one part and
+       never the rest — so the decision, and the retry, never came and
+       the page hung until the 45 s timeout, attempt after attempt.
+       Now the press is bounded three ways, and always ends in a clear
+       success or failure: (1) a short grace after a failure verdict
+       collects any sibling verdicts, then that recipient is settled;
+       (2) 15 s of radio silence settles everyone; (3) one hard 45 s
+       deadline for the WHOLE press, never reset by a retry. A retry
+       still fires only for a recipient with zero parts accepted, so
+       nothing delivered is ever resent. */
+    private static final long DS_DEADLINE_MS = 45000;
+    private static final long DS_SILENCE_MS = 15000;
+    private static final long DS_GRACE_MS = 3000;
+    private long dsDeadlineAt = 0;
     private final android.os.Handler dsHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+    private int dsFirstFailLocked() {
+        for (int rc = 0; rc < dsRcpts.size(); rc++)
+            if (dsFail[rc] != 0) return dsFail[rc];
+        return -1;
+    }
+    private void dsCancelTimersLocked() {
+        dsHandler.removeCallbacks(dsTimeout);
+        dsHandler.removeCallbacks(dsRetry);
+        dsHandler.removeCallbacks(dsGrace);
+        dsHandler.removeCallbacks(dsSilence);
+    }
     private final Runnable dsTimeout = () -> {
         String js = null;
         synchronized (dsLock) {
             if (dsActive) {
                 dsActive = false;
-                dsHandler.removeCallbacks(this.dsRetry);
-                js = directResultJs(dsKind, false, -1);
+                dsCancelTimersLocked();
+                js = directResultJs(dsKind, false, dsFirstFailLocked());
             }
+        }
+        if (js != null) postJs(js);
+    };
+    /* Grace: a failure verdict arrived but sibling parts are still
+       un-verdicted. Give them DS_GRACE_MS to speak (an accepted part
+       arriving here cancels any retry for that recipient — no
+       duplicate), then settle the recipient as rejected. */
+    private final Runnable dsGrace = () -> {
+        String js = null;
+        synchronized (dsLock) {
+            if (!dsActive) return;
+            for (int rc = 0; rc < dsRcpts.size(); rc++)
+                if (dsFail[rc] != 0 && dsArrived[rc] < dsParts)
+                    dsArrived[rc] = dsParts;
+            js = dsEvaluateLocked();
+        }
+        if (js != null) postJs(js);
+    };
+    /* Silence: no verdict at all for DS_SILENCE_MS. Settle everyone
+       (unanswered = no-answer failure) and decide — retry if the
+       radio explicitly rejected with zero parts accepted and the
+       press deadline still allows it, else a clear failure. */
+    private final Runnable dsSilence = () -> {
+        String js = null;
+        synchronized (dsLock) {
+            if (!dsActive) return;
+            for (int rc = 0; rc < dsRcpts.size(); rc++) {
+                if (dsArrived[rc] < dsParts) {
+                    dsArrived[rc] = dsParts;
+                    if (dsFail[rc] == 0 && dsOk[rc] < dsParts) dsFail[rc] = -1;
+                }
+            }
+            js = dsEvaluateLocked();
         }
         if (js != null) postJs(js);
     };
@@ -431,8 +491,10 @@ public class MainActivity extends Activity {
                 else dsParts = p;
             }
             dsRetryRcpts.clear();
-            dsHandler.removeCallbacks(dsTimeout);
-            dsHandler.postDelayed(dsTimeout, 45000);
+            // 1.283: the whole-press deadline is NOT reset by a retry;
+            // only the silence clock restarts for the new attempt.
+            dsHandler.removeCallbacks(dsSilence);
+            dsHandler.postDelayed(dsSilence, DS_SILENCE_MS);
             js = dsEvaluateLocked();
         }
         if (js != null) postJs(js);
@@ -440,8 +502,12 @@ public class MainActivity extends Activity {
 
     /* Caller holds dsLock. Returns the verdict JS when the press is
        finished, or null while verdicts are still arriving or a retry
-       is scheduled. The decision waits for EVERY part's verdict, so a
-       retry can never race a part that was actually accepted. */
+       is scheduled. 1.283: a recipient is settled when every part
+       verdicted, or when the grace/silence clocks settle them — a
+       retry still requires zero parts accepted for that recipient,
+       so it can never duplicate a delivered message, and it is
+       scheduled only if the whole-press deadline still leaves room
+       for it to answer. */
     private String dsEvaluateLocked() {
         for (int rc = 0; rc < dsRcpts.size(); rc++)
             if (dsArrived[rc] < dsParts) return null;
@@ -453,15 +519,16 @@ public class MainActivity extends Activity {
                 if (G.dsRcptRetryable(dsOk[rc], dsFail[rc], dsAttempt)) retry.add(rc);
             }
         }
-        if (!retry.isEmpty()) {
+        long remainMs = dsDeadlineAt - android.os.SystemClock.elapsedRealtime();
+        if (!retry.isEmpty() && remainMs > G.dsRetryDelayMs(dsAttempt) + 6000) {
             dsRetryRcpts = retry;
-            dsHandler.removeCallbacks(dsTimeout);
+            dsHandler.removeCallbacks(dsGrace);
+            dsHandler.removeCallbacks(dsSilence);
             dsHandler.postDelayed(dsRetry, G.dsRetryDelayMs(dsAttempt));
             return null;
         }
         dsActive = false;
-        dsHandler.removeCallbacks(dsTimeout);
-        dsHandler.removeCallbacks(dsRetry);
+        dsCancelTimersLocked();
         return directResultJs(dsKind, firstFail == 0, firstFail);
     }
 
@@ -474,6 +541,15 @@ public class MainActivity extends Activity {
             dsArrived[rc]++;
             if (resultCode == Activity.RESULT_OK) dsOk[rc]++;
             else if (dsFail[rc] == 0) dsFail[rc] = resultCode;
+            // 1.283: every verdict restarts the silence clock; a
+            // failure verdict with siblings still un-verdicted opens
+            // the short grace window, then that recipient settles.
+            dsHandler.removeCallbacks(dsSilence);
+            dsHandler.postDelayed(dsSilence, DS_SILENCE_MS);
+            if (dsFail[rc] != 0 && dsArrived[rc] < dsParts) {
+                dsHandler.removeCallbacks(dsGrace);
+                dsHandler.postDelayed(dsGrace, DS_GRACE_MS);
+            }
             js = dsEvaluateLocked();
         }
         if (js != null) postJs(js);
@@ -514,7 +590,12 @@ public class MainActivity extends Activity {
             // A stale safe_pending from the retired bow is superseded by
             // this very press — the all-clear no longer waits for a signal.
             if (safe) G.p(this).edit().putBoolean("safe_pending", false).apply();
-            dsHandler.postDelayed(dsTimeout, 45000);
+            // 1.283: one hard deadline for the whole press plus the
+            // silence clock — «جارٍ الإرسال…» can never hang.
+            dsDeadlineAt = android.os.SystemClock.elapsedRealtime() + DS_DEADLINE_MS;
+            dsCancelTimersLocked();
+            dsHandler.postDelayed(dsTimeout, DS_DEADLINE_MS);
+            dsHandler.postDelayed(dsSilence, DS_SILENCE_MS);
             return "sending";
         }
     }

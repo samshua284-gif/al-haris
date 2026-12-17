@@ -729,7 +729,9 @@ public class G {
         return okParts == 0 && attempt < DS_MAX_ATTEMPTS && dsTransient(failCode);
     }
     public static long dsRetryDelayMs(int attempt) {
-        return attempt <= 1 ? 4000 : 10000;
+        // 1.283: shorter, so a retried press answers in seconds, not
+        // tens of seconds, inside the whole-press deadline.
+        return attempt <= 1 ? 2000 : 5000;
     }
     public static int sendOnceTo(Context c, String rcpt, String text,
                                  android.app.PendingIntent sentIntent) {

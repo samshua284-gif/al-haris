@@ -93,7 +93,7 @@ function applyStaticLang(){
    1.143, so the exact-match walker missed it at every version bump and
    the footer never translated. The walker skips #appFooter (above) and
    footerPaint owns its text in both languages. */
-const APP_VERSION='1.282';
+const APP_VERSION='1.283';
 function footerPaint(){const f=$('appFooter');if(f)f.textContent=L('الحارس ','The Guardian ')+APP_VERSION+L(' — مشروع مجاني لكل إنسان، في كل بلد.',' — a free project for every human, in every country.')}
 function localizeStyle(st){
   if(uiLang!=='en'||!st)return st;
@@ -918,6 +918,26 @@ $('btnNearestFlicker').onclick=()=>{
    buttons are disabled here and the native side refuses a second
    submission, so one press can never produce two sends. */
 let dsBusy=false,dsPermFor=null,dsLastKind='sos';
+/* 1.283 (Hilal: the message hangs on «جارٍ الإرسال…»): the native
+   side now bounds the whole press to 45 s and always verdicts, and
+   this page watchdog is the last line — if a verdict is ever lost
+   between native and page, «جارٍ الإرسال…» still ends in a clear
+   failure with the composer fallback, buttons live again. It never
+   resends anything; a late native verdict still overwrites it with
+   the truth, and the native single-flight guard refuses any second
+   submission while the first is in flight. */
+const DS_WATCHDOG_MS=50*1000;
+let dsWatchdog=null;
+function dsArmWatchdog(kind){
+  if(dsWatchdog){clearTimeout(dsWatchdog);dsWatchdog=null}
+  dsWatchdog=setTimeout(()=>{
+    dsWatchdog=null;
+    if(!dsBusy)return;
+    dsSetBusy(false);
+    dsShow(L('لم تُرسَل: لم يصل ردّ من الراديو — رسالتك لم تضِع: افتحها في تطبيق الرسائل وأرسلها من هناك:','Not sent: no answer from the radio — your message is not lost: open it in the Messages app and send it from there:'),kind);
+  },DS_WATCHDOG_MS);
+}
+function dsClearWatchdog(){if(dsWatchdog){clearTimeout(dsWatchdog);dsWatchdog=null}}
 /* ---------- 1.206 verdict lifecycle (Hilal's amendments) ----------
    The status area holds exactly ONE current verdict: every render
    replaces the previous one — text, success classes and the fallback
@@ -1011,10 +1031,13 @@ function pressDirect(kind){
   // A stale arm from the retired bow is cleared silently, as since 1.59.
   if(kind==='sos'&&state.armed&&GN&&GN.disarmSilent)GN.disarmSilent();
   const st=GN?(kind==='safe'?GN.pressSafe():GN.pressSos()):'sendfail';
-  if(st==='sending'){dsPermFor=null;dsSetBusy(true);dsShow(L('جارٍ الإرسال…','Sending…'),null,null)}
+  if(st==='sending'){dsPermFor=null;dsSetBusy(true);dsArmWatchdog(kind);dsShow(L('جارٍ الإرسال…','Sending…'),null,null)}
   else if(st==='needperm'){dsPermFor=kind;dsShow(L('ليُرسل الحارس الرسالة بنفسه بإذنك يحتاج إذن «إرسال الرسائل». اضغط الزر نفسه مرة أخرى لطلب الإذن من النظام — وبعد منحه اضغط مرة أخيرة للإرسال.','For the Guardian to send the message itself with your permission it needs the "Send SMS" permission. Press the same button again to ask the system — after granting, press once more to send.'),null)}
   else if(st==='norecip'){dsShow(L('لا توجد أرقام استغاثة محفوظة — اكتب رقم مستقبِل واحدًا على الأقل في صفحة «الإعداد» أولًا.','No SOS numbers are saved — write at least one recipient number on the Settings page first.'),null)}
-  else if(st==='busy'){/* a send is already in flight — this press is ignored */}
+  else if(st==='busy'){/* a send is already in flight — this press is
+     ignored, and the page rejoins its «جارٍ الإرسال…» state so the
+     coming verdict lands on a live status line (1.283) */
+    dsSetBusy(true);dsArmWatchdog(kind);dsShow(L('جارٍ الإرسال…','Sending…'),null,null)}
   else{dsShow(L('تعذّر بدء الإرسال من التطبيق. رسالتك لم تضِع — افتحها في تطبيق الرسائل وأرسلها من هناك:','The app could not start the send. Your message is not lost — open it in the Messages app and send it from there:'),kind)}
 }
 window.__onSmsPerm=function(granted){
@@ -1022,10 +1045,11 @@ window.__onSmsPerm=function(granted){
   else{dsShow(L('رُفض إذن إرسال الرسائل — لن يستطيع الحارس الإرسال بنفسه. رسالتك لم تضِع: افتحها في تطبيق الرسائل وأرسلها من هناك:','The SMS permission was denied — the Guardian cannot send by itself. Your message is not lost: open it in the Messages app and send it from there:'),dsLastKind)}
 };
 window.__onDirectResult=function(kind,ok,code){
+  dsClearWatchdog();
   dsSetBusy(false);
   if(ok){dsShowOk(kind)}
   else{
-    const reason=code===-1?L('لم يصل ردّ من الراديو خلال ٤٥ ثانية','No answer from the radio within 45 seconds'):sendErrWord(code);
+    const reason=code===-1?L('لم يصل ردّ من الراديو','No answer from the radio'):sendErrWord(code);
     dsShow(L('لم تُرسَل: ','Not sent: ')+reason+L(' — رسالتك لم تضِع: افتحها في تطبيق الرسائل وأرسلها من هناك:',' — your message is not lost: open it in the Messages app and send it from there:'),kind);
   }
   setTimeout(refresh,300);
