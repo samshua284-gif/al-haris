@@ -96,7 +96,7 @@ function applyStaticLang(){
    1.143, so the exact-match walker missed it at every version bump and
    the footer never translated. The walker skips #appFooter (above) and
    footerPaint owns its text in both languages. */
-const APP_VERSION='1.303';
+const APP_VERSION='1.304';
 function footerPaint(){const f=$('appFooter');if(f)f.textContent=L('الحارس ','The Guardian ')+APP_VERSION+L(' — مشروع مجاني لكل إنسان، في كل بلد.',' — a free project for every human, in every country.')}
 function localizeStyle(st){
   if(uiLang!=='en'||!st)return st;
@@ -665,13 +665,13 @@ function applyHeadingUp(){if(!headingUp||!mapObj)return;
         if(!stationary&&typeof ptrLockBrg!=='undefined'&&ptrLockBrg!=null){desired=ptrLockBrg;band=2}
         else desired=applyHeadingUp._tbSm;
         proof=0;rate=60}
-      else{desired=(typeof ptrDevSigned!=='undefined'&&ptrDevSigned!=null)?applyHeadingUp._tbSm+ptrDevSigned:smHeading;band=3;proof=0;rate=60}
+      else{desired=applyHeadingUp._tbSm+(typeof ptrDevSigned==='undefined'?(((smHeading-applyHeadingUp._tbSm+540)%360)-180):(ptrDevSigned||0));band=3;proof=0;rate=60}
     }else if(stationary||(typeof ptrGreen!=='undefined'&&ptrGreen)){
       if(!stationary&&typeof ptrLockBrg!=='undefined'&&ptrLockBrg!=null){desired=ptrLockBrg;band=2}
       else{desired=tb;
         band=Math.min(12,Math.max(2.5,Math.atan2(Math.max(acc,4),dd)*180/Math.PI));}
       proof=0;rate=60}
-    else{desired=(typeof ptrDevSigned!=='undefined'&&ptrDevSigned!=null)?tb+ptrDevSigned:smHeading;band=3;proof=0;rate=60}
+    else{desired=tb+(typeof ptrDevSigned==='undefined'?(((smHeading-tb+540)%360)-180):(ptrDevSigned||0));band=3;proof=0;rate=60}
   }
   const err=((desired-lastBearingApplied+540)%360)-180;
   if(Math.abs(err)<=band){calmBeyondSince=0;calmBeyondDir=0;bearingAnimN=0;applyHeadingUp._ts=now;return}
@@ -2620,7 +2620,14 @@ function ptrHeading(){
   return phoneHeading();
 }
 let ptrGreen=false;
-let ptrDevSigned=null; /* 1.303: signed true deviation, the one number driving map+arrow */
+let ptrDevSigned=null; /* 1.303: signed true deviation, the one number driving map+arrow.
+   1.304 ROOT CAUSE of the field full-spin: updatePtr wrote
+   globalThis.ptrDevSigned while this let declaration shadowed it,
+   so applyHeadingUp always read null here and fell back to chasing
+   the smoothed compass heading — the map spun around the pin with
+   the compass swing (65 -> 300 -> 80) and the arrow exaggerated.
+   The simulation passed because its vm harness had no such shadow.
+   All writes now go to this variable itself. */
 let ptrLockBrg=null; /* 1.302: bearing of the anchored green line while the 1.5 m corridor lock is active (applyHeadingUp reads it) */
 /* 1.271 (Hilal returned to testing: result negative — sometimes the
    green arrow does not appear at all, sometimes it appears AT a
@@ -2657,7 +2664,7 @@ function updatePtr(){
      stay after hiding, even inside the frozen arrival zone below
      (which returns before the colour logic). The pointer itself stays,
      only its colour resets; returning to the pin re-earns green. */
-  if(navTargetHidden()){ptrGreen=false;globalThis.ptrDevSigned=null;ptr._corr=null;ptr._corrActive=false;ptrLockBrg=null;ptr._devVec=null;ptr._fastGreenUntil=0;ptr._alignSince=0;ptr._phDevMax=null;ptr._fySince=0;ptr._fySide=0;ptr._fyHold=0;ptr._fyCorrSince=0;ptr._fyRelSince=0;const hl=ptr.children&&ptr.children[0];if(hl)hl.className='mePtrLine'}
+  if(navTargetHidden()){ptrGreen=false;ptrDevSigned=null;ptr._corr=null;ptr._corrActive=false;ptrLockBrg=null;ptr._devVec=null;ptr._mapVec=null;ptr._fyDev=0;ptr._fastGreenUntil=0;ptr._alignSince=0;ptr._phDevMax=null;ptr._fySince=0;ptr._fySide=0;ptr._fyHold=0;ptr._fyCorrSince=0;ptr._fyRelSince=0;const hl=ptr.children&&ptr.children[0];if(hl)hl.className='mePtrLine'}
   const ploc=(typeof dispLoc!=='undefined'&&dispLoc)?dispLoc:myLoc;
   const tb=brg(ploc.lat,ploc.lng,navTarget.lat,navTarget.lng);
   /* 1.265 (Hilal: after deviating the arrow takes time to turn
@@ -2687,7 +2694,7 @@ function updatePtr(){
      target no longer resets the angle to snap onto it; the arrow
      glides from wherever it points to the new pin. Only the very
      first angle ever is seeded. */
-  if(key!==ptrKey){ptrKey=key;ptrFrozen=false;ptrFrozenKey='';ptrFrozenGeo=null;ptr._nearAlignSince=0;ptrGreen=false;globalThis.ptrDevSigned=null;ptr._corr=null;ptr._corrActive=false;ptrLockBrg=null;ptr._devVec=null;ptr._fastGreenUntil=0;ptr._alignSince=0;ptr._phDevMax=null;ptr._fySince=0;ptr._fySide=0;ptr._fyHold=0;ptr._fyCorrSince=0;ptr._fyRelSince=0}
+  if(key!==ptrKey){ptrKey=key;ptrFrozen=false;ptrFrozenKey='';ptrFrozenGeo=null;ptr._nearAlignSince=0;ptrGreen=false;ptrDevSigned=null;ptr._corr=null;ptr._corrActive=false;ptrLockBrg=null;ptr._devVec=null;ptr._mapVec=null;ptr._fyDev=0;ptr._fastGreenUntil=0;ptr._alignSince=0;ptr._phDevMax=null;ptr._fySince=0;ptr._fySide=0;ptr._fyHold=0;ptr._fyCorrSince=0;ptr._fyRelSince=0}
   // 1.223 (Hilal's field report, 2026-12-04): inside the arrival zone
   // the bearing is pure GPS wander — the range is a few metres and the
   // fixes wander by metres, so the raw angle flipped side to side and
@@ -2733,16 +2740,36 @@ function updatePtr(){
    if(!moving){moveDev=null;moveDevS=null}
    let sx=0,sy=0,sw=0;
    const wit=(devDeg,w)=>{const r=devDeg*Math.PI/180;sx+=w*Math.sin(r);sy+=w*Math.cos(r);sw+=w};
-   if(moveDev!=null)wit(moveDev,4);
+   /* 1.304 (Hilal's field video: on deviation the map spun a full
+      turn around the pin — pin travelling right/left/up/down the
+      screen at ~500 m remaining, compass swinging 65 -> 300 -> 80
+      — and the arrow exaggerated, then green returned on
+      straightening). Cause: the one deviation number driving the
+      map included the phone front, and when the travel witnesses
+      were absent/stalled it became the phone front alone, so the
+      map chased the swinging compass around the pin; the 1.286
+      fast-yellow pin also fed it up to 60 deg of phone reading.
+      ONE final solution: the MAP deviation number is built from
+      travel/course witnesses ONLY (ground truth of where he is
+      actually going); the phone front still judges colour and
+      fires the one-second yellow, but it never drives the map.
+      No travel witness: the map number HOLDS its last value
+      instead of following the compass. The fast-yellow floor is
+      capped at 30 deg until travel itself confirms more, and a
+      map deviation past 60 deg needs both travel chords agreeing
+      (walking away still turns the pin behind him). */
+   let tx=0,ty=0,tw=0;
+   const twit=(devDeg,w)=>{const r=devDeg*Math.PI/180;tx+=w*Math.sin(r);ty+=w*Math.cos(r);tw+=w};
+   if(moveDev!=null){wit(moveDev,4);twit(moveDev,3)}
    /* 1.273: a second, half-window travel witness (weight 2) — the
       long window alone diluted a fresh deviation with the straight
       segment behind it, so green lingered seconds into a real
       deviation with the phone front held at the pin (simulation:
       green until 8.4 s after deviating -40 deg; with the short
       witness it yellows in time and no return flash appears). */
-   if(moveDevS!=null)wit(moveDevS,2);
-   if(gpsCourse!=null&&nowT-gpsCourseTs<5000)
-     wit(((gpsCourse-tb+540)%360)-180,1);
+   if(moveDevS!=null){wit(moveDevS,2);twit(moveDevS,3)}
+   if(gpsCourse!=null&&nowT-gpsCourseTs<5000){
+     const cd=((gpsCourse-tb+540)%360)-180;wit(cd,1);twit(cd,1)}
    /* 1.302: a brief walking-detector dropout must not triple the
       phone-front weight mid-walk (swing then flickers the colour);
       only truly stationary — no walking for 2.5 s — weighs it 3. */
@@ -2757,7 +2784,20 @@ function updatePtr(){
      const aD=1-Math.exp(-dtD/0.85);
      ptr._devVec.x+=(vx-ptr._devVec.x)*aD;
      ptr._devVec.y+=(vy-ptr._devVec.y)*aD;
-     globalThis.ptrDevSigned=Math.atan2(ptr._devVec.x,ptr._devVec.y)*180/Math.PI;devSm=Math.abs(globalThis.ptrDevSigned);
+     ptrDevSigned=Math.atan2(ptr._devVec.x,ptr._devVec.y)*180/Math.PI;devSm=Math.abs(ptrDevSigned);
+     if(tw>0&&!navTargetHidden()){
+       const mvx=tx/tw,mvy=ty/tw;
+       if(!ptr._mapVec)ptr._mapVec={x:mvx,y:mvy,ts:nowT};
+       const dtM=Math.min(0.5,Math.max(0.001,(nowT-(ptr._mapVec.ts||nowT))/1000));
+       ptr._mapVec.ts=nowT;
+       const aM=1-Math.exp(-dtM/0.85);
+       ptr._mapVec.x+=(mvx-ptr._mapVec.x)*aM;
+       ptr._mapVec.y+=(mvy-ptr._mapVec.y)*aM;
+     }
+     ptr._travelDevRaw=tw>0?Math.atan2(tx,ty)*180/Math.PI:null;
+     ptr._travelLarge=moveDev!=null&&moveDevS!=null&&
+       Math.abs(moveDev)>60&&Math.abs(moveDevS)>60&&
+       Math.sign(moveDev)===Math.sign(moveDevS);
      /* 1.273 (Hilal's choice: «الأخضر بالزاوية فقط بلا مترين»).
         The 2 m lateral rule of 1.271/1.272 is deleted whole — no
         line, no corridor, no return-inside-2 m. The one smoothed
@@ -2846,7 +2886,8 @@ function updatePtr(){
       const evPh=phS!=null&&Math.abs(phS)>=15?phS:null;
       const ev=evPh; /* travel-only evidence measured and rejected: 6 m chord noise fired it on straight compass-offset walks and held yellow; phone-held-at-pin deviation still yellows by the base judge */
       const pinYellow=side=>{ptrGreen=false;ptr._fastGreenUntil=0;ptr._alignSince=0;
-        const a=side*Math.max(19,Math.min(60,Math.abs(ev!=null?ev:19)))*Math.PI/180;
+        ptr._fyDev=side*Math.max(19,Math.min(30,Math.abs(ev!=null?ev:19)));
+        const a=ptr._fyDev*Math.PI/180;
         ptr._devVec={x:Math.sin(a),y:Math.cos(a),ts:nowT};devSm=Math.abs(a*180/Math.PI)};
       if(ptr._fyHold){
         const side=ptr._fyHold;
@@ -3060,8 +3101,26 @@ function updatePtr(){
       = -this deviation, applied in the same frame (below), so
       map and arrow move together by exactly the true deviation
       and never counter-rotate in sequence or overshoot it. */
-   if(ptr._devVec)globalThis.ptrDevSigned=Math.atan2(ptr._devVec.x,ptr._devVec.y)*180/Math.PI;
-   if(ptrGreen)globalThis.ptrDevSigned=0;
+   /* 1.304: the map number itself — travel-only vector, held when
+      travel witnesses are absent, fast-yellow floor capped 30 deg
+      on its own side, past 60 deg only on both-chord agreement.
+      The arrow takes the map bearing same-frame (below), so it
+      inherits exactly this bounded true deviation: no full spin,
+      no counter-rotation, no exaggeration. */
+   if(ptrGreen)ptrDevSigned=0;
+   else if(ptr._mapVec){
+     let md=Math.atan2(ptr._mapVec.x,ptr._mapVec.y)*180/Math.PI;
+     if(ptr._fyDev&&ptr._signedSmPh!=null&&Math.abs(ptr._signedSmPh)>=15&&
+        Math.sign(ptr._signedSmPh)===Math.sign(ptr._fyDev)&&
+        (Math.abs(md)<5||Math.sign(ptr._fyDev)===Math.sign(md))&&
+        Math.abs(ptr._fyDev)>Math.abs(md))md=ptr._fyDev;
+     if(ptr._travelLarge&&ptr._travelDevRaw!=null)md=ptr._travelDevRaw;
+     else if(Math.abs(md)>60)md=Math.sign(md)*60;
+     ptrDevSigned=md;
+   }else if(ptr._fyHold&&ptr._fyDev)ptrDevSigned=ptr._fyDev;
+   else if(ptrDevSigned==null)ptrDevSigned=0;
+   /* else: no travel witness and no fast-yellow — hold the last
+      map number; the compass swing moves nothing. */
    const line0=ptr.children&&ptr.children[0];
    if(line0)line0.className=ptrGreen?'mePtrLine on':'mePtrLine';
    if(typeof navLinePaint==='function')navLinePaint();
