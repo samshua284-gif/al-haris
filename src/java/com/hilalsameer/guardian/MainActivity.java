@@ -962,7 +962,49 @@ public class MainActivity extends Activity {
            counts only what is actually missing (plus known-404 tiles,
            which are never re-fetched), and reports how many tiles are
            already shared with packs downloaded before. */
+        /* 1.312 (Hilal's report: after a 500 km «مركز الخريطة الحالي»
+           pack the map hung with large navy voids, while «الموقع
+           الحالي لا توجد به مشاكل»): the estimate stat-checks every
+           tile of the pack (~48k files at the 500 km quality) and it
+           ran SYNCHRONOUSLY on the WebView thread — with the map
+           centre selected, every moveend (heading-up bearing writes
+           included) froze the map again while tiles tried to paint.
+           The scan now runs on a background thread, latest request
+           wins, and only the finished numbers cross back to JS. */
+        private final Object packInfoLock = new Object();
+        private boolean packInfoBusy = false;
+        private double[] packInfoNext = null;
+        private int packInfoNextToken = 0;
+        @JavascriptInterface public void packInfoAsync(double lat, double lng, int radiusKm, int token) {
+            synchronized (packInfoLock) {
+                if (packInfoBusy) {
+                    packInfoNext = new double[] { lat, lng, radiusKm };
+                    packInfoNextToken = token;
+                    return;
+                }
+                packInfoBusy = true;
+            }
+            new Thread(() -> {
+                double la = lat, ln = lng;
+                int rk = radiusKm, tk = token;
+                while (true) {
+                    String json = packInfoJson(la, ln, rk);
+                    pushJs("window.__onPackInfo&&window.__onPackInfo(" + tk + "," + json + ")");
+                    synchronized (packInfoLock) {
+                        if (packInfoNext == null) { packInfoBusy = false; break; }
+                        la = packInfoNext[0]; ln = packInfoNext[1];
+                        rk = (int) packInfoNext[2]; tk = packInfoNextToken;
+                        packInfoNext = null;
+                    }
+                }
+            }).start();
+        }
+
         @JavascriptInterface public String packInfo(double lat, double lng, int radiusKm) {
+            return packInfoJson(lat, lng, radiusKm);
+        }
+
+        private String packInfoJson(double lat, double lng, int radiusKm) {
             try {
                 int vec = 0, sat = 0, vecNew = 0, satNew = 0, shared = 0;
                 for (int pass = 0; pass < 2; pass++) {

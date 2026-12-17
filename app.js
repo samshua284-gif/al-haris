@@ -96,7 +96,7 @@ function applyStaticLang(){
    1.143, so the exact-match walker missed it at every version bump and
    the footer never translated. The walker skips #appFooter (above) and
    footerPaint owns its text in both languages. */
-const APP_VERSION='1.311';
+const APP_VERSION='1.312';
 function footerPaint(){const f=$('appFooter');if(f)f.textContent=L('الحارس ','The Guardian ')+APP_VERSION+L(' — مشروع مجاني لكل إنسان، في كل بلد.',' — a free project for every human, in every country.')}
 function localizeStyle(st){
   if(uiLang!=='en'||!st)return st;
@@ -2261,11 +2261,19 @@ function warmSatTiles(){
     mapObj.setPaintProperty('satimg','raster-opacity',0);
   }catch(e){_satWarmed=false}
 }
-function refreshMapStyle(){
+function refreshMapStyle(forceTiles){
   /* 1.297: a fresh style drops the warmed raster tiles; forget
      the warm flag so the next idle warms them again. */
   _satWarmed=false;
-  if(mapObj)mapObj.setStyle(localizeStyle(mapStyleUnified()));
+  /* 1.312 (Hilal's screenshot after a 500 km «مركز الخريطة الحالي»
+     pack: satellite map with large navy voids): tiles the map had
+     requested BEFORE the download — transparent PNG for missing
+     satellite, 404 for missing vector — stay in MapLibre's tile
+     cache, and a diffed setStyle with identical sources never
+     re-requests them, so the voids stood forever over tiles now
+     on the phone. After a pack lands (or tiles are cleared) the
+     style reloads with diff:false so every tile is re-asked. */
+  if(mapObj)mapObj.setStyle(localizeStyle(mapStyleUnified()),forceTiles?{diff:false}:undefined);
 }
 /* 1.189: the map engine (803 KB of code) no longer rides the startup
    script chain — the home scene starts without waiting for it. The
@@ -2357,7 +2365,25 @@ function initMap(){
       // (1.100: the TEMP DIAGNOSTIC error box from the 1.81 blank-band
       // hunt was removed for good at Hilal's order — the hunt is over.)
 
-      mapObj.on('moveend',()=>{if($('packCenter').value==='center')refreshPackEst()});
+      /* 1.312 (Hilal: «تعليق في الخريطة» after the 500 km map-centre
+         pack; «الموقع الحالي لا توجد به مشاكل»): with «مركز الخريطة
+         الحالي» selected, EVERY moveend re-ran the pack estimate —
+         heading-up bearing writes included — and the estimate was a
+         synchronous native stat-check of ~48k tile files for the
+         500 km quality, freezing the map thread again and again
+         while tiles were trying to paint (the navy voids). The
+         centre estimate now re-runs only after the centre truly
+         moved (5 km at 500 km radius, 500 m at 25/50), and the
+         scan itself runs off-thread (packInfoAsync below). */
+      let _centreEstAt=null;
+      mapObj.on('moveend',()=>{
+        if($('packCenter').value!=='center')return;
+        const c=mapObj.getCenter();
+        const gate=Math.max(500,packRadius*10);
+        if(_centreEstAt&&_centreEstAt.radius===packRadius&&hav(_centreEstAt.lat,_centreEstAt.lng,c.lat,c.lng)<gate)return;
+        _centreEstAt={lat:c.lat,lng:c.lng,radius:packRadius};
+        refreshPackEst();
+      });
     }catch(e){
       $('mapView').innerHTML='<p class="dim" style="padding:16px">'+L('محرك الخريطة المتجهية (WebGL) لا يعمل على هذا الهاتف.','The vector map engine (WebGL) does not work on this phone.')+'</p>';
     }
@@ -3843,24 +3869,47 @@ function refreshPackEst(){
   if(typeof requestAnimationFrame==='function')requestAnimationFrame(()=>setTimeout(run,0));
   else setTimeout(run,0);
 }
+/* 1.312: the estimate scan (~48k tile stat-checks at 500 km) runs
+   on a native background thread; only the newest request paints.
+   The synchronous bridge call froze the map thread — with the map
+   centre selected it re-ran on every moveend (see initMap), which
+   was Hilal's «تعليق في الخريطة» with navy voids after his 500 km
+   map-centre pack. Same numbers, same text; «موقعي الحالي» packs
+   and tiles are untouched. */
+let _packEstSeq=0,_packEstPending=null;
+window.__onPackInfo=(seq,info)=>{
+  if(seq!==_packEstSeq||!_packEstPending)return;
+  const p=_packEstPending;_packEstPending=null;
+  paintPackEst(p.c,p.radius,info||{});
+};
+function paintPackEst(c,radius,info){
+  try{
+    $('packEst').textContent='≈ '+(info.newTiles!==undefined?info.newTiles:info.tiles)+L(' عنصر جديد يُنزَّل (طرق متجهية + أقمار) · ≈ ',' new items to download (vector roads + satellite) · ≈ ')+info.mb+L(' ميغا',' MB')+(info.sharedTiles?L(' · و',' · and ')+info.sharedTiles+L(' بلاطة موجودة على هاتفك أصلًا من حزم سابقة — تُشارَك ولا تُنزَّل من جديد',' tiles are already on your phone from earlier packs — shared, not downloaded again'):'')+L(' · المركز: ',' · centre: ')+(c.displayName||c.name)+L(' · النطاق ',' · range ')+radius+L(' كم',' km')+(info.glyphs?L(' · يشمل خطوط الأسماء (عربية ولاتينية) (~٥ ميغا، تُنزَّل مرة واحدة فقط)',' · includes the name fonts (Arabic and Latin) (~5 MB, downloaded once only)'):'')
+      /* 1.296 (Hilal's order): no minute numbers at all in the pack
+         warning — the same small figure on both slow and Wi-Fi
+         when nothing new remains read as a lie. Only longer time on a slow connection,
+         less time on fast Wi-Fi. */
+      +(radius>=500?L(' ⚠️ تنبيه قبل التنزيل: حزمة كبيرة — وقت أطول في الاتصال البطيء، ووقت أقل في الواي فاي السريع، وقد يكبر الحجم في المدن الكثيفة. نزّلها على واي فاي إن أمكن، وتأكد من مساحة هاتفك.',' ⚠️ Before downloading: a large pack — longer time on a slow connection, and less time on fast Wi-Fi, and size can grow in dense cities. Download on Wi-Fi if you can, and check your phone space.'):'');
+  }catch(e){$('packEst').textContent=''}
+}
 function refreshPackEstNow(){
-  if(!GN||!GN.packInfo)return;
+  if(!GN||(!GN.packInfo&&!GN.packInfoAsync))return;
   const c=packCenterCoords();
   if(!c){
+    _packEstSeq++;_packEstPending=null;
     $('packEst').textContent=L('لم يُحدَّد موقعك بعد — فعّل GPS وامنح التطبيق إذن الموقع وانتظر ثوانٍ حتى تظهر نقطتك، أو اختر «مركز الخريطة» وحرّك الخريطة إلى أي بقعة ونزّل حولها (يعمل بلا GPS تمامًا).','Your location is not fixed yet — turn on GPS, grant the app location permission and wait a few seconds for your dot, or choose Map centre, move the map to any spot and download around it (works with no GPS at all).');
     if(!packDownloading)$('btnDownloadPack').disabled=true;
     return;
   }
   if(!packDownloading)$('btnDownloadPack').disabled=false;
-  try{
-    const info=JSON.parse(GN.packInfo(c.lat,c.lng,packRadius));
-    $('packEst').textContent='≈ '+(info.newTiles!==undefined?info.newTiles:info.tiles)+L(' عنصر جديد يُنزَّل (طرق متجهية + أقمار) · ≈ ',' new items to download (vector roads + satellite) · ≈ ')+info.mb+L(' ميغا',' MB')+(info.sharedTiles?L(' · و',' · and ')+info.sharedTiles+L(' بلاطة موجودة على هاتفك أصلًا من حزم سابقة — تُشارَك ولا تُنزَّل من جديد',' tiles are already on your phone from earlier packs — shared, not downloaded again'):'')+L(' · المركز: ',' · centre: ')+(c.displayName||c.name)+L(' · النطاق ',' · range ')+packRadius+L(' كم',' km')+(info.glyphs?L(' · يشمل خطوط الأسماء (عربية ولاتينية) (~٥ ميغا، تُنزَّل مرة واحدة فقط)',' · includes the name fonts (Arabic and Latin) (~5 MB, downloaded once only)'):'')
-      /* 1.296 (Hilal's order): no minute numbers at all in the pack
-         warning — the same small figure on both slow and Wi-Fi
-         when nothing new remains read as a lie. Only longer time on a slow connection,
-         less time on fast Wi-Fi. */
-      +(packRadius>=500?L(' ⚠️ تنبيه قبل التنزيل: حزمة كبيرة — وقت أطول في الاتصال البطيء، ووقت أقل في الواي فاي السريع، وقد يكبر الحجم في المدن الكثيفة. نزّلها على واي فاي إن أمكن، وتأكد من مساحة هاتفك.',' ⚠️ Before downloading: a large pack — longer time on a slow connection, and less time on fast Wi-Fi, and size can grow in dense cities. Download on Wi-Fi if you can, and check your phone space.'):'');
-  }catch(e){$('packEst').textContent=''}
+  if(GN.packInfoAsync){
+    const seq=++_packEstSeq;
+    _packEstPending={c:c,radius:packRadius};
+    GN.packInfoAsync(c.lat,c.lng,packRadius,seq);
+    return;
+  }
+  try{paintPackEst(c,packRadius,JSON.parse(GN.packInfo(c.lat,c.lng,packRadius)))}
+  catch(e){$('packEst').textContent=''}
 }
 /* 1.230 (Hilal's order): tapping a downloaded pack previews its place —
    the camera flies to the pack centre at a zoom fitting its range
@@ -4231,7 +4280,7 @@ window.__onPackDone=r=>{
       PT.textContent=L('✅ اكتمل التنزيل: ','✅ Download complete: ')+r.fresh+L(' عنصر جديد · ',' new items · ')+r.mb+L(' ميغا (من أصل ',' MB (of ')+r.tiles+L(' عنصرًا — والباقي كان موجودًا). الخريطة جاهزة بلا إنترنت.',' items — the rest were already present). The map is ready with no internet.');
     }
     PB.style.width='100%';partialTiles=0;
-    refreshMapStyle();
+    refreshMapStyle(true); /* 1.312: re-ask every tile, cached voids die */
   }else if(r.cancelled){
     PT.textContent=packJobRefresh?L('أُوقف التحديث — ما جُلب حُدّث، والباقي بقي بنسخته السابقة صالحًا.','Update stopped — what was fetched is updated; the rest kept its previous version, still valid.'):L('أُوقف التنزيل — ما نزل يبقى محفوظًا ويُستكمل لاحقًا.','Download stopped — what arrived stays saved and can be completed later.');
   }else{
@@ -4553,7 +4602,7 @@ $('btnTogglePlaces').onclick=()=>{togglePlacesHidden()};
 $('btnClearTiles').onclick=()=>{
   if(!confirm(L('مسح كل الخرائط المنزّلة وسجلات الحزم؟','Erase all downloaded maps and pack records?')))return;
   GN.clearTiles();clearPackResume();partialTiles=0;renderPacks();
-  refreshMapStyle();
+  refreshMapStyle(true); /* 1.312: cached tiles must not outlive the erase */
 };
 
 /* ---------- language dialog wiring (1.138) ---------- */
