@@ -1576,16 +1576,6 @@ public class MainActivity extends Activity {
             return t;
         }
 
-        @JavascriptInterface public String basePackInfo() {
-            try {
-                int v = countBbox(true), s = countBbox(false);
-                JSONObject o = new JSONObject();
-                o.put("vec", v); o.put("sat", s);
-                o.put("mb", Math.round((v * 16000.0 + s * 14000.0) / 104857.6) / 10.0);
-                return o.toString();
-            } catch (Exception e) { return "{}"; }
-        }
-
         @JavascriptInterface public void downloadBase() {
             if (packThread != null && packThread.isAlive()) return;
             packCancel = false; packDiscard = false;
