@@ -154,8 +154,33 @@ public class MainActivity extends Activity {
                         if (kind.equals("sat") && p.size() >= 4) {
                             File f = new File(new File(new File(getFilesDir(), "tiles"), "sat"),
                                     p.get(1) + "/" + p.get(2) + "/" + p.get(3) + ".jpg");
-                            if (f.exists() && f.length() > 0)
+                            if (isJpeg(f))
                                 return localResp("image/jpeg", new FileInputStream(f), 200);
+                            /* 1.298 (Hilal's Adam screenshot: one blurry square
+                               at deep zoom, sharp all around, gone on zoom-out):
+                               a single missing/corrupt detail tile (z16-18) was
+                               served forever as its upscaled z15 ancestor crop.
+                               This is NOT Adam-specific: any pack anywhere can
+                               lose one tile to a transient fetch failure (the
+                               pack still registers as complete) or a corrupt
+                               file, and the same square appears. General heal:
+                               if the z15 ancestor is on disk the area WAS
+                               downloaded, so this child is a hole — fetch it
+                               once from the source, cache it, serve it sharp.
+                               Offline or source-404 keeps the ancestor crop as
+                               before; a per-tile negative cache (10 min) stops
+                               repeated attempts from slowing the map, and no
+                               tile outside a downloaded area is ever fetched. */
+                            try {
+                                int hz = Integer.parseInt(p.get(1)), hx = Integer.parseInt(p.get(2)), hy = Integer.parseInt(p.get(3));
+                                if (hz > 15) {
+                                    int hsh = hz - 15;
+                                    File hanc = new File(new File(new File(getFilesDir(), "tiles"), "sat"),
+                                            "15/" + (hx >> hsh) + "/" + (hy >> hsh) + ".jpg");
+                                    if (isJpeg(hanc) && healSatTile(hz, hx, hy, f))
+                                        return localResp("image/jpeg", new FileInputStream(f), 200);
+                                }
+                            } catch (Exception ignored) {}
                             // 1.123: deep-zoom fallback — where no z16-18 detail tile was
                             // downloaded, serve the z15 ancestor cropped + upscaled, so
                             // the satellite layer stretches as before and never blanks.
@@ -1190,6 +1215,38 @@ public class MainActivity extends Activity {
                             }
                         }
                         runPackTasks(tasks);
+                        /* 1.298: one retry pass for tiles that failed in
+                           the main pass — a single lost tile used to stay
+                           a blurry square at deep zoom forever while the
+                           pack registered as complete. Still-missing,
+                           not-known-404 tiles of this pack are fetched
+                           once more (same parallel runner); a second
+                           failure is left to the on-demand heal at view
+                           time. Skipped when cancelled/aborted. */
+                        if (!packCancel && !abortedF.get() && failsC.get() > 0) {
+                            java.util.List<Runnable> retry = new java.util.ArrayList<>();
+                            for (String layer : layers) {
+                                boolean vec = layer.equals("vec");
+                                int zMax = vec ? 13 : 18;
+                                for (int z = 7; z <= zMax; z++) {
+                                    int[] r = tileRange(lat, lng,
+                                            vec ? radiusForZVec(radiusKm, z) : radiusForZSAT(radiusKm, z), z);
+                                    for (int x = r[0]; x <= r[1]; x++) {
+                                        for (int y = r[2]; y <= r[3]; y++) {
+                                            File f = new File(new File(new File(getFilesDir(), "tiles"), layer),
+                                                    z + "/" + x + "/" + y + (vec ? ".pbf" : ".jpg"));
+                                            if (tilePresent(f, vec) || "404".equals(etagFor(f))) continue;
+                                            String url = vec
+                                                    ? tpl.replace("{z}", "" + z).replace("{x}", "" + x).replace("{y}", "" + y)
+                                                    : "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/" + z + "/" + y + "/" + x;
+                                            retry.add(plainFetchTask(f, url, layer, total,
+                                                    true, true, doneC, freshC, failsC, consecFailsC, bytesC, abortedF));
+                                        }
+                                    }
+                                }
+                            }
+                            if (!retry.isEmpty()) runPackTasks(retry);
+                        }
                     }
                 } catch (Exception ignored) {}
                 int done = doneC.get(), fails = failsC.get(), fresh = freshC.get();
@@ -1906,6 +1963,37 @@ public class MainActivity extends Activity {
     /* 1.137: one automatic retry for transient failures — on a flaky
        connection a single dropped fetch used to fail a tile until the
        next manual run. 404s are definitive and never retried. */
+    /* 1.298: a sat tile counts as present only if it is really a JPEG
+       (magic FF D8) — a truncated/corrupt file served as-is renders as
+       a blank or parent-stretched square at deep zoom. */
+    private static boolean isJpeg(File f) {
+        try {
+            if (!f.exists() || f.length() < 3) return false;
+            FileInputStream in = new FileInputStream(f);
+            int a = in.read(), b = in.read();
+            in.close();
+            return a == 0xFF && b == 0xD8;
+        } catch (Exception e) { return false; }
+    }
+
+    /* 1.298: negative cache for on-demand hole healing — one attempt
+       per tile per 10 minutes, so offline panning never stalls on
+       repeated fetches of a tile the source does not have. */
+    private static final java.util.concurrent.ConcurrentHashMap<String, Long> healTried =
+            new java.util.concurrent.ConcurrentHashMap<>();
+    private boolean healSatTile(int z, int x, int y, File dest) {
+        String k = z + "/" + x + "/" + y;
+        long now = System.currentTimeMillis();
+        Long last = healTried.get(k);
+        if (last != null && now - last < 10 * 60 * 1000L) return false;
+        healTried.put(k, now);
+        String url = "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/"
+                + z + "/" + y + "/" + x;
+        long got = fetchTileOnce(url, dest, 4000, 6000);
+        if (got >= 0 && isJpeg(dest)) { saveTileETags(); saveTileVerified(); return true; }
+        return false;
+    }
+
     private long fetchTile(String url, File dest) {
         long r = fetchTileOnce(url, dest);
         if (r == -1) {
@@ -1915,12 +2003,14 @@ public class MainActivity extends Activity {
         return r;
     }
 
-    private long fetchTileOnce(String url, File dest) {
+    private long fetchTileOnce(String url, File dest) { return fetchTileOnce(url, dest, 12000, 12000); }
+
+    private long fetchTileOnce(String url, File dest, int connMs, int readMs) {
         HttpURLConnection c = null;
         boolean reusable = false; // 1.281: as fetchText — a fully-read body returns its connection to the pool
         try {
             c = (HttpURLConnection) new URL(url).openConnection();
-            c.setConnectTimeout(12000); c.setReadTimeout(12000);
+            c.setConnectTimeout(connMs); c.setReadTimeout(readMs);
             c.setRequestProperty("User-Agent", "AlHaris-Guardian/1.28 (free offline safety maps)");
             c.setRequestProperty("Accept-Encoding", "identity"); // 1.67: same as fetchTile
             int rc = c.getResponseCode();
