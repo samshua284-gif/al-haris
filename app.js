@@ -96,7 +96,7 @@ function applyStaticLang(){
    1.143, so the exact-match walker missed it at every version bump and
    the footer never translated. The walker skips #appFooter (above) and
    footerPaint owns its text in both languages. */
-const APP_VERSION='1.293';
+const APP_VERSION='1.294';
 function footerPaint(){const f=$('appFooter');if(f)f.textContent=L('الحارس ','The Guardian ')+APP_VERSION+L(' — مشروع مجاني لكل إنسان، في كل بلد.',' — a free project for every human, in every country.')}
 function localizeStyle(st){
   if(uiLang!=='en'||!st)return st;
@@ -3260,7 +3260,7 @@ function refreshPackEst(){
   try{
     const info=JSON.parse(GN.packInfo(c.lat,c.lng,packRadius));
     $('packEst').textContent='≈ '+(info.newTiles!==undefined?info.newTiles:info.tiles)+L(' عنصر جديد يُنزَّل (طرق متجهية + أقمار) · ≈ ',' new items to download (vector roads + satellite) · ≈ ')+info.mb+L(' ميغا',' MB')+(info.sharedTiles?L(' · و',' · and ')+info.sharedTiles+L(' بلاطة موجودة على هاتفك أصلًا من حزم سابقة — تُشارَك ولا تُنزَّل من جديد',' tiles are already on your phone from earlier packs — shared, not downloaded again'):'')+L(' · المركز: ',' · centre: ')+(c.displayName||c.name)+L(' · النطاق ',' · range ')+packRadius+L(' كم',' km')+(info.glyphs?L(' · يشمل خطوط الأسماء (عربية ولاتينية) (~٥ ميغا، تُنزَّل مرة واحدة فقط)',' · includes the name fonts (Arabic and Latin) (~5 MB, downloaded once only)'):'')
-      +(packRadius>=500?L(' ⚠️ تنبيه قبل التنزيل: حزمة كبيرة — على اتصال بطيء قد تأخذ نحو ',' ⚠️ Before downloading: a large pack — on a slow connection it may take about ')+Math.max(1,Math.round(info.mb/2))+L(' دقيقة، وعلى واي فاي سريع نحو ',' minutes, on fast Wi-Fi about ')+Math.max(1,Math.round(info.mb/15))+L(' دقيقة، وقد يكبر الحجم في المدن الكثيفة. نزّلها على واي فاي إن أمكن، وتأكد من مساحة هاتفك.',' minutes, and size can grow in dense cities. Download on Wi-Fi if you can, and check your phone space.'):'');
+      +(packRadius>=500?L(' ⚠️ تنبيه قبل التنزيل: حزمة كبيرة — على اتصال بطيء قد تأخذ نحو ',' ⚠️ Before downloading: a large pack — on a slow connection it may take about ')+Math.max(1,Math.round(info.mb/1))+L(' دقيقة، وعلى واي فاي سريع نحو ',' minutes, on fast Wi-Fi about ')+Math.max(1,Math.round(info.mb/40))+L(' دقيقة، وقد يكبر الحجم في المدن الكثيفة. نزّلها على واي فاي إن أمكن، وتأكد من مساحة هاتفك.',' minutes, and size can grow in dense cities. Download on Wi-Fi if you can, and check your phone space.'):'');
   }catch(e){$('packEst').textContent=''}
 }
 /* 1.230 (Hilal's order): tapping a downloaded pack previews its place —
