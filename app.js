@@ -97,7 +97,7 @@ function applyStaticLang(){
    1.143, so the exact-match walker missed it at every version bump and
    the footer never translated. The walker skips #appFooter (above) and
    footerPaint owns its text in both languages. */
-const APP_VERSION='1.341';
+const APP_VERSION='1.342';
 function footerPaint(){const f=$('appFooter');if(f)f.textContent=L('الحارس ','The Guardian ')+APP_VERSION+L(' — مشروع مجاني لكل إنسان، في كل بلد.',' — a free project for every human, in every country.')}
 function localizeStyle(st){
   if(uiLang!=='en'||!st)return st;
@@ -3543,8 +3543,27 @@ function updatePtr(){
      correction the map takes sitting (1.323), so arrow and map
      agree on his true front — raw aim against a corrected map
      left the arrow off his front by the compass offset. */
-  const sitAim=(ddPtr<=12&&!navTargetHidden()&&ptr._smPh!=null)
-    ?((ptr._smPh-((!(typeof dispWalking!=='undefined'&&dispWalking)&&ptr._fyBase!=null)?ptr._fyBase:0))+360)%360:null;
+  /* 1.342 (Hilal's screenshot, compass شمال 347 deg, arrow
+     pointing south down the screen: «عند اخفاء الدبوس يضل
+     السهم يشير الى اتجاه الدبوس المفروض يشير الى مقدمة
+     الهاتف»): hiding the pin took pin, ring, line and numbers
+     (1.250-1.252) but the arrow aim stayed the pin bearing tb
+     at every range beyond the <=12 m front aim above, so it
+     kept pointing at the hidden pin. A hidden pin is no
+     navigation target for the arrow: it aims at the smoothed
+     phone front at ANY range, bypassing the arrival freeze
+     below exactly as the on-pin front aim does, and at full
+     opacity (the <=12 m fade is arrival-at-the-pin, and he is
+     not navigating to a hidden pin). The hidden aim is the
+     RAW front, no baseline correction: hidden, the map
+     follows the uncorrected heading (applyHeadingUp) and the
+     compass names the raw reading, so raw aim agrees with
+     both and sits up as the map settles on his front. The
+     visible pin is untouched: <=12 m corrected front aim
+     (1.327/1.331), beyond it the arrow to the pin (1.305).
+     No front reading: old tb aim/freeze. */
+  const sitAim=(ptr._smPh!=null&&(ddPtr<=12||navTargetHidden()))
+    ?((ptr._smPh-((!navTargetHidden()&&!(typeof dispWalking!=='undefined'&&dispWalking)&&ptr._fyBase!=null)?ptr._fyBase:0))+360)%360:null;
   // 1.238 (Hilal's report, 2026-12-16: two days earlier the arrow came
   // out with the dot near him): when the FIRST fix for a target already
   // lies inside R — or a new target is armed inside R — the freeze
@@ -3604,7 +3623,7 @@ function updatePtr(){
     ptrErr=((raw-ptrSmooth+540)%360)-180;
   }
   ptr.style.transform='translate(-50%,-50%) rotate('+ptrSmooth+'deg)';
-  ptr.style.opacity=ddPtr<=12?'.25':'1';
+  ptr.style.opacity=(ddPtr<=12&&!navTargetHidden())?'.25':'1'; /* 1.342: hidden pin, front arrow at full opacity */
   if(Math.abs(ptrErr)>1&&!ptr._anim&&typeof requestAnimationFrame==='function'){
     ptr._anim=true;
     requestAnimationFrame(()=>{ptr._anim=false;updatePtr()});
