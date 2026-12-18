@@ -97,7 +97,7 @@ function applyStaticLang(){
    1.143, so the exact-match walker missed it at every version bump and
    the footer never translated. The walker skips #appFooter (above) and
    footerPaint owns its text in both languages. */
-const APP_VERSION='1.326';
+const APP_VERSION='1.327';
 function footerPaint(){const f=$('appFooter');if(f)f.textContent=L('الحارس ','The Guardian ')+APP_VERSION+L(' — مشروع مجاني لكل إنسان، في كل بلد.',' — a free project for every human, in every country.')}
 function localizeStyle(st){
   if(uiLang!=='en'||!st)return st;
@@ -3487,7 +3487,26 @@ function updatePtr(){
   /* 1.302: sitting aim only when truly stationary — a walking-
      detector dropout mid-walk swung the arrow to the phone front
      (29 deg of travel on a straight walk, measured control). */
-  const sitAim=null; /* 1.305: sitting too — map turns with phone front, arrow counter-rotates to the pin */
+  /* 1.327 (Hilal's screenshot + diagnosis, remaining 0 m: «الآن
+     أشير إلى جهة الغرب والسهم يتجه شمالًا، ربما هذا السبب في
+     عدم الاستقامة على خط الدبوس» — compass غرب 248 deg, arrow
+     still heading north). Cause: on the pin the arrow aim was
+     still the pin bearing tb, but at <=12 m tb is GPS-wander
+     noise around a point he already stands on, and the arrival
+     freeze below held that stale geographic angle (north, from
+     his approach) while he turned the phone west; the map hold
+     at <=2.5 m (applyHeadingUp) meant nothing on screen answered
+     his turn, so he could not line himself up on the pin line.
+     Fix, arrival zone only (<=12 m, the established fade zone
+     where direction-to-pin is meaningless): the arrow aims at
+     his smoothed phone front itself (ptr._smPh, the same front
+     the compass names), bypassing the arrival freeze, so the
+     arrow turns with the phone and matches its front exactly;
+     colour still judges deviation, so green still means his
+     front is on the pin line. Beyond 12 m nothing changes:
+     1.305 rule stands — map with the phone front, arrow to the
+     pin counter to it. No front reading: old tb aim/freeze. */
+  const sitAim=(ddPtr<=12&&!navTargetHidden()&&ptr._smPh!=null)?ptr._smPh:null;
   // 1.238 (Hilal's report, 2026-12-16: two days earlier the arrow came
   // out with the dot near him): when the FIRST fix for a target already
   // lies inside R — or a new target is armed inside R — the freeze
