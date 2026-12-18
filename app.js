@@ -98,7 +98,7 @@ function applyStaticLang(){
    1.143, so the exact-match walker missed it at every version bump and
    the footer never translated. The walker skips #appFooter (above) and
    footerPaint owns its text in both languages. */
-const APP_VERSION='1.335';
+const APP_VERSION='1.336';
 function footerPaint(){const f=$('appFooter');if(f)f.textContent=L('الحارس ','The Guardian ')+APP_VERSION+L(' — مشروع مجاني لكل إنسان، في كل بلد.',' — a free project for every human, in every country.')}
 function localizeStyle(st){
   if(uiLang!=='en'||!st)return st;
@@ -2041,10 +2041,12 @@ function syncWakeLock(){
 }
 document.addEventListener('visibilitychange',syncWakeLock);
 document.addEventListener('visibilitychange',()=>{ // 1.333: pins repaint on return from background
-  if(!document.hidden&&typeof curPage!=='undefined'&&curPage==='map'){try{renderMapPlaces()}catch(_){}try{updateNav()}catch(_){}}
+  if(!document.hidden){try{restorePendingPinSession()}catch(_){} // 1.336: pin + guidance stand on return from the home screen
+    if(typeof curPage!=='undefined'&&curPage==='map'){try{renderMapPlaces()}catch(_){}try{updateNav()}catch(_){}}}
 });
 window.addEventListener('pagehide',wlRelease);
 function openMap(){
+  try{restorePendingPinSession()}catch(_){} // 1.336: guidance re-armed before the map opens
   /* 1.275 (Hilal's order: «نظام الخط المتقطع طبّقيه لكل الأوضاع —
      الإشارات والدبوس وعند الانطلاق من نقطة الصفر»): opening the
      map with a return target chosen (pin or nearest signal) or a
@@ -2629,13 +2631,13 @@ function applyPendingPinSel(){
 function restorePendingPinSession(){
   const s=pendingPinSession;if(!s||pinSessionRestored)return false;
   if(!(state.places||[]).some(p=>p.lat===s.lat&&p.lng===s.lng)){clearPinSession();pinSessionRestored=true;return false}
+  focusPlaceAt(s.lat,s.lng); // pin alone visible, as when he left it (1.336: before the TDZ-prone arming below)
+  applyPendingPinSel();
   try{
     navTarget={lat:s.lat,lng:s.lng};navKind='place';
     journeyPin=s.journey?{lat:s.lat,lng:s.lng}:null;
   }catch(e){return false} // first refresh runs before navTarget/journeyPin declarations; retry next refresh
   pinSessionRestored=true;
-  focusPlaceAt(s.lat,s.lng); // pin alone visible, as when he left it
-  applyPendingPinSel();
   try{renderArrow();renderHomeArrow()}catch(_){}
   try{updateNav()}catch(_){}
   return true;

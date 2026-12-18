@@ -114,12 +114,23 @@ public class MainActivity extends Activity {
         // SAME task: not the task root, or the same task id as last
         // time. A removed task relaunches as a NEW task (new id,
         // root, null bundle) and still hides the pin in every mode.
-        int pinTid = getTaskId();
-        int pinPrevTid = G.pinTaskId(this);
-        pinTaskWasOpen = G.pinTaskOpen(this)
-            && (b != null || !isTaskRoot() || (pinPrevTid > 0 && pinTid == pinPrevTid));
+        // 1.336 (Hilal, again, all three modes: keeping the pin and
+        // its guidance on closing to the home screen still failed,
+        // while hiding after removal from the active apps succeeded):
+        // the bundle/task-id conditions above still read a home-screen
+        // return as a removal on his phone — a relaunched task need
+        // not keep its id or its saved bundle, so every such return
+        // hid the pin in saved/return/journey alike. The decision is
+        // now the EVENT alone: the pin and its guidance stand unless
+        // WatchService.onTaskRemoved recorded the task being removed
+        // from the active apps. To make that event reliable, the
+        // watcher is (re)started on every resume and pause below, so
+        // it is always running to receive the removal; closing to the
+        // home screen, locking, process death and relaunch never
+        // close the record.
+        pinTaskWasOpen = G.pinTaskOpen(this);
         G.setPinTaskOpen(this, true);
-        G.setPinTaskId(this, pinTid);
+        G.setPinTaskId(this, getTaskId());
         // 1.282 (Hilal: black screen unchanged at open): the manifest
         // theme GuardianTheme carries a navy window/splash background.
         // The old code reverted to the stock Material theme here —
@@ -307,6 +318,17 @@ public class MainActivity extends Activity {
         if (!need.isEmpty()) requestPermissions(need.toArray(new String[0]), 1);
     }
 
+    /* 1.336: the watcher must be running whenever the task might be
+       removed from the active apps, or onTaskRemoved never fires and
+       the pin would stand after removal. (Re)start it on resume and
+       on pause (still visible, so the foreground-service start is
+       allowed), whenever location permission is held. */
+    private void startWatcherIfPermitted() {
+        if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+            || checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED)
+            startWatcher();
+    }
+
     private void startWatcher() {
         Intent s = new Intent(this, WatchService.class);
         try {
@@ -366,6 +388,7 @@ public class MainActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
+        startWatcherIfPermitted(); // 1.336: watcher alive to record Recents removal
         G.setUiAlive(this, true);
         /* 1.219: the UI is back, so the watcher/UI hold the salawat again —
            cancel any alarm armed at swipe time (no parallel chain). */
@@ -385,6 +408,7 @@ public class MainActivity extends Activity {
     }
     @Override protected void onPause() {
         super.onPause();
+        startWatcherIfPermitted(); // 1.336: still visible here; keep watcher for onTaskRemoved
         G.setUiAlive(this, false);
         try { if (smgr != null) smgr.unregisterListener(azListener); } catch (Exception ignored) {}
         try { lm.removeUpdates(uiLoc); } catch (Exception ignored) {}
