@@ -97,7 +97,7 @@ function applyStaticLang(){
    1.143, so the exact-match walker missed it at every version bump and
    the footer never translated. The walker skips #appFooter (above) and
    footerPaint owns its text in both languages. */
-const APP_VERSION='1.328';
+const APP_VERSION='1.329';
 function footerPaint(){const f=$('appFooter');if(f)f.textContent=L('الحارس ','The Guardian ')+APP_VERSION+L(' — مشروع مجاني لكل إنسان، في كل بلد.',' — a free project for every human, in every country.')}
 function localizeStyle(st){
   if(uiLang!=='en'||!st)return st;
@@ -4421,6 +4421,11 @@ window.__onPackDone=r=>{
       }
     }else if(packJobRefresh){
       PT.textContent=L('✅ اكتمل تحديث «','✅ Update for “')+packJobName+L('»: أُعيد جلب ','” complete: re-fetched ')+r.fresh+L(' عنصرًا · ',' items · ')+r.mb+L(' ميغا — الحزمة الآن متزامنة مع بيانات المصدر.',' MB — the pack is now in sync with the source data.');
+    }else if(r.zeroRejected){
+      /* 1.329 (Hilal's order): a pack whose size is zero (every tile
+         already shared on the phone) is refused entry into the
+         downloaded-packs list — the map is ready, but no 0 MB row. */
+      PT.textContent=L('✅ فُحص ','✅ Checked ')+r.tiles+L(' عنصرًا — كلها موجودة على هاتفك أصلًا وحجم الحزمة صفر، فلم تُضف إلى قائمة الحزم المنزّلة. الخريطة جاهزة بلا إنترنت.',' items — all already on your phone and the pack size is zero, so it was not added to the downloaded-packs list. The map is ready with no internet.');
     }else if(r.fresh===0){
       PT.textContent=L('✅ فُحص ','✅ Checked ')+r.tiles+L(' عنصرًا — كلها موجودة على هاتفك أصلًا، فلم يُنزَّل شيء جديد. الخريطة جاهزة بلا إنترنت.',' items — all already on your phone, so nothing new was downloaded. The map is ready with no internet.');
     }else if(r.base){

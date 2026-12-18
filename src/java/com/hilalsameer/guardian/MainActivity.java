@@ -1152,6 +1152,14 @@ public class MainActivity extends Activity {
                     && Math.abs(lat) <= 90 && Math.abs(lng) <= 180
                     && (r == 25 || r == 50 || r == 500);
         }
+        /* 1.329 (Hilal's order): a pack whose size is zero — every tile
+           already shared on the phone, so nothing new was downloaded —
+           is refused entry into the downloaded-packs list. The tiles
+           themselves stay; only the 0 MB registry row is rejected.
+           An entry with no recorded size (legacy) is not zero. */
+        static boolean isZeroPackEntry(JSONObject e) {
+            return validPackEntry(e) && e.has("mb") && !(e.optDouble("mb", -1) > 0);
+        }
         static String packIdentityKey(JSONObject e) {
             return e.optString("name") + "|" + e.optInt("radiusKm") + "|"
                     + Math.round(e.optDouble("lat") * 100) + "|"
@@ -1368,7 +1376,15 @@ public class MainActivity extends Activity {
                         pk.put("name", name); pk.put("lat", lat); pk.put("lng", lng);
                         try { pk.put("vecTpl", tpl); } catch (Exception ignored) {} // 1.133: baseline for smart checks
                         pk.put("radiusKm", radiusKm); pk.put("at", System.currentTimeMillis());
-                        pk.put("mb", Math.round(bytes / 104857.6) / 10.0);
+                        double packMb = Math.round(bytes / 104857.6) / 10.0;
+                        pk.put("mb", packMb);
+                        /* 1.329 (Hilal's order): size zero = refused. The
+                           new row is never placed; an identical pack
+                           already listed with a real size keeps its row
+                           untouched, and an identical 0 MB row (from
+                           before this rule) is dropped. Tiles stay. */
+                        boolean zeroRejected = !(packMb > 0);
+                        o.put("zeroRejected", zeroRejected);
                         // Dedupe (1.42): an identical pack (same centre + radius) is
                         // refreshed, not appended as a duplicate row.
                         // 1.314 (Hilal's order): a refreshed pack keeps its
@@ -1386,12 +1402,15 @@ public class MainActivity extends Activity {
                             String ek = e.optString("name") + "|" + e.optInt("radiusKm") + "|"
                                     + Math.round(e.optDouble("lat") * 100) + "|"
                                     + Math.round(e.optDouble("lng") * 100);
-                            if (ek.equals(key)) { if (!placed) { kept.put(pk); placed = true; } }
+                            if (ek.equals(key)) {
+                                if (zeroRejected) { if (!isZeroPackEntry(e) && !placed) { kept.put(e); placed = true; } }
+                                else if (!placed) { kept.put(pk); placed = true; }
+                            }
                             else kept.put(e);
                         }
-                        if (!placed) kept.put(pk);
+                        if (!placed && !zeroRejected) kept.put(pk);
                         sp.edit().putString("packs", kept.toString()).apply();
-                        o.put("mb", Math.round(bytes / 104857.6) / 10.0);
+                        o.put("mb", packMb);
                     }
                 } catch (Exception ignored) {}
                 if (!packCancel && !aborted && !packDiscard) clearSessionFilesPersisted(); // 1.245: completed — nothing left to discard
@@ -1558,8 +1577,12 @@ public class MainActivity extends Activity {
                     pk.put("name", name); pk.put("lat", lat); pk.put("lng", lng);
                     pk.put("radiusKm", radiusKm); pk.put("at", System.currentTimeMillis());
                     pk.put("vecTpl", tplNow);
-                    double mb = storedMb >= 0 ? storedMb : Math.round(bytes.get() / 104857.6) / 10.0;
+                    /* 1.329: a stored 0 MB row does not resurrect through
+                       an update — only a real fetched size re-places it. */
+                    double mb = storedMb > 0 ? storedMb : Math.round(bytes.get() / 104857.6) / 10.0;
                     pk.put("mb", mb);
+                    boolean zeroRejected = !(mb > 0);
+                    o.put("zeroRejected", zeroRejected);
                     String key = name + "|" + radiusKm + "|"
                             + Math.round(lat * 100) + "|" + Math.round(lng * 100);
                     JSONArray kept = new JSONArray();
@@ -1574,7 +1597,7 @@ public class MainActivity extends Activity {
                         if (!validPackEntry(e)) { kept.put(packs.opt(i)); continue; } // 1.316: preserve unreadable entries
                         String ek = e.optString("name") + "|" + e.optInt("radiusKm") + "|"
                                 + Math.round(e.optDouble("lat") * 100) + "|" + Math.round(e.optDouble("lng") * 100);
-                        if (ek.equals(key)) { if (!placed) { kept.put(pk); placed = true; } }
+                        if (ek.equals(key)) { if (!placed && !zeroRejected) { kept.put(pk); placed = true; } }
                         else {
                             /* 1.244: a pack whose vector tiles are a subset of
                                this just-verified pack shares those very tiles,
@@ -1586,7 +1609,7 @@ public class MainActivity extends Activity {
                             kept.put(e);
                         }
                     }
-                    if (!placed) kept.put(pk);
+                    if (!placed && !zeroRejected) kept.put(pk);
                     sp.edit().putString("packs", kept.toString()).apply();
                     o.put("mb", mb);
                 }
@@ -1812,15 +1835,27 @@ public class MainActivity extends Activity {
                 // Dedupe (1.42) for DISPLAY only. 1.316 general: listing
                 // never rewrites the registry — a read path must not be
                 // able to drop a pack entry. Deletion is by identity.
+                // 1.329 (Hilal's order) is the one deliberate exception:
+                // a 0 MB row registered before the zero-size refusal is
+                // dropped from the list (registry + display); its tiles
+                // are not touched, and unreadable entries are preserved
+                // verbatim exactly as in 1.316.
                 JSONArray rawPacks = new JSONArray(sp.getString("packs", "[]"));
                 java.util.LinkedHashMap<String, JSONObject> byKey = new java.util.LinkedHashMap<>();
+                JSONArray keptRaw = new JSONArray();
+                boolean droppedZero = false;
                 for (int i = 0; i < rawPacks.length(); i++) {
-                    JSONObject e = rawPacks.optJSONObject(i); if (e == null) continue;
+                    JSONObject e = rawPacks.optJSONObject(i);
+                    if (isZeroPackEntry(e)) { droppedZero = true; continue; }
+                    keptRaw.put(rawPacks.opt(i));
+                    if (e == null) continue;
                     String k = e.optString("name") + "|" + e.optInt("radiusKm") + "|"
                             + Math.round(e.optDouble("lat") * 100) + "|"
                             + Math.round(e.optDouble("lng") * 100);
                     byKey.remove(k); byKey.put(k, e);
                 }
+                if (droppedZero)
+                    sp.edit().putString("packs", keptRaw.toString()).apply();
                 JSONArray packs = new JSONArray();
                 for (JSONObject e : byKey.values()) packs.put(e);
                 o.put("packs", packs);
