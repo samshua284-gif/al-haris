@@ -172,7 +172,31 @@ public class MainActivity extends Activity {
         // «إخفاء من الخريطة» button cleared the armed pin session,
         // so no return could restore pin + guidance. Both closed;
         // the proven removal recorders are untouched.
-        pinTaskWasOpen = G.pinTaskOpen(this);
+        // 1.340 (Hilal: «لم يتغير شيء، يبقى الدبوس والإشارة بعد
+        // الإغلاق من التطبيقات النشطة»): keeping after the home
+        // close now works (1.339), but hiding after removal from
+        // the active apps does not — neither removal recorder
+        // reaches his phone (Close-all/swipe kills without
+        // onTaskRemoved and without onDestroy isFinishing), so the
+        // event-alone decision of 1.336/1.338/1.339 can keep but
+        // never hide. The bundle/task-id discriminator of
+        // 1.334/1.337 DID hide correctly every time; it only broke
+        // keeping because Back finished the activity, making a
+        // home close indistinguishable from a removal. Back no
+        // longer finishes anything (1.338/1.339), so the
+        // discriminator is restored on top of that fix: keep only
+        // if the record is open AND this creation is provably the
+        // same task — a saved bundle (recreation / process death
+        // while the task stayed in the active apps) or the same
+        // task id as last time. Removal from the active apps
+        // relaunches as a NEW task: new id, null bundle, so pin +
+        // guidance hide in saved/return/journey alike even when
+        // no recorder fired. Same-process is NOT proof: the
+        // foreground watcher can keep the process alive across a
+        // removal. The recorders stay as a second door.
+        int prevPinTaskId = G.pinTaskId(this);
+        pinTaskWasOpen = G.pinTaskOpen(this)
+            && (b != null || (prevPinTaskId != -1 && getTaskId() == prevPinTaskId));
         G.setPinTaskOpen(this, true);
         G.setPinTaskId(this, getTaskId());
         // 1.282 (Hilal: black screen unchanged at open): the manifest
