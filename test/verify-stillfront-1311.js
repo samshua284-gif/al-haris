@@ -41,6 +41,7 @@ const sb={console,__now:1000000,__raf:[],navTarget:null,myLoc:null,dispLoc:null,
  state:{places:[P0,{name:'new',lat:T.lat,lng:T.lng}],whispers:[{lat:T.lat,lng:T.lng,net:'4G',dbm:-100}]},
  $:id=>id==='arrowTarget'?sel:null,
  focusPlaceAt:()=>{},hideAllPlacePins:()=>{},locCadence:()=>{},
+ savePinSession:()=>{},clearPinSession:()=>{},pinDoorMode:null, // 1.333 session recording stub
  openMap:()=>{},updateNav:()=>{},renderCompass:()=>{},healMapSoon:()=>{},
  renderArrow:()=>{},renderHomeArrow:()=>{},scheduleAzRender:()=>{},
  setTimeout:()=>0,clearTimeout:()=>{},setInterval:()=>0,clearInterval:()=>{}};

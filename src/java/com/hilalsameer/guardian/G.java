@@ -103,6 +103,15 @@ public class G {
     public static void setPinTaskOpen(Context c, boolean open) {
         p(c).edit().putBoolean("pin_task_open", open).commit();
     }
+    /* 1.333: the armed pin session (saved/return/journey mode + coords)
+       lives natively with commit(): WebView localStorage flushes
+       asynchronously and a background process kill could lose a just
+       recorded session, so the pin vanished on return from Recents
+       even though the task stayed active. */
+    public static String pinSession(Context c) { return p(c).getString("pin_session", ""); }
+    public static void setPinSession(Context c, String json) {
+        p(c).edit().putString("pin_session", json == null ? "" : json).commit();
+    }
     public static boolean delivered(Context c) { return p(c).getBoolean("delivered", false); }
     public static boolean safePending(Context c) { return p(c).getBoolean("safe_pending", false); }
 

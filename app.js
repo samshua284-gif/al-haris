@@ -5,6 +5,7 @@ let ART=window.ART||null; // 1.280: loaded after first paint (see loadArtSoon)
 const J=(s,d)=>{try{return JSON.parse(s)}catch(e){return d}};
 let state={},sig={},myLoc=null,heading=null,beaconOn=false,setupFilled=false;
 let startupPinsHidden=false; // 1.332: decide pin visibility once per page load
+let pendingPinSession=null,pinSessionRestored=false,pinDoorMode=null; // 1.333: return/journey pin session
 
 /* ---------- i18n (1.138, Hilal's order): Arabic + English ----------
    uiLang persists on the phone; L(ar,en) picks per call site; static
@@ -97,7 +98,7 @@ function applyStaticLang(){
    1.143, so the exact-match walker missed it at every version bump and
    the footer never translated. The walker skips #appFooter (above) and
    footerPaint owns its text in both languages. */
-const APP_VERSION='1.332';
+const APP_VERSION='1.333';
 function footerPaint(){const f=$('appFooter');if(f)f.textContent=L('الحارس ','The Guardian ')+APP_VERSION+L(' — مشروع مجاني لكل إنسان، في كل بلد.',' — a free project for every human, in every country.')}
 function localizeStyle(st){
   if(uiLang!=='en'||!st)return st;
@@ -339,7 +340,7 @@ function placePackCovered(p){
     &&hav(p.lat,p.lng,pk.lat,pk.lng)<=pk.radiusKm*1000);
 }
 function openPlaceOrNotice(p,fromSavedPlaces){
-  if(placePackCovered(p)){unhidePlace(p);openMapAt(p.lat,p.lng);return true}
+  if(placePackCovered(p)){unhidePlace(p);if(fromSavedPlaces)pinDoorMode='saved';openMapAt(p.lat,p.lng);return true}
   /* 1.319: saved places alone say «انسخ الإحداثية ونزّل الحزمة» in
      the transparent-white/yellow frame; the return list keeps the
      previous «نزّل حزمة هذا المكان» notice exactly as it was. */
@@ -371,7 +372,7 @@ function renderHome(){
       save.onclick=()=>{placeEditOpen=false;const nn=inp.value.trim();if(nn&&nn!==p.name){preservePlaceTime(p);p.name=nn;GN&&GN.savePlaces(JSON.stringify(pl));state.places=pl;try{renderMapPlaces()}catch(_){}}renderPlaces();renderArrow()};
     };
     const del=document.createElement('button');del.textContent=L('حذف','Delete');
-    del.onclick=()=>{pl.splice(i,1);GN&&GN.savePlaces(JSON.stringify(pl));state.places=pl;renderPlaces();renderArrow()};
+    del.onclick=()=>{pl.splice(i,1);GN&&GN.savePlaces(JSON.stringify(pl));state.places=pl;if(!pl.some(q=>q.lat===p.lat&&q.lng===p.lng))clearPinSessionIf(p.lat,p.lng);renderPlaces();renderArrow()};
     /* 1.217 (Hilal): copy this place's pin coordinates, paste-ready. */
     const cpy=document.createElement('button');cpy.textContent=L('نسخ الإحداثيات','Copy coordinates');cpy.className='ren';
     cpy.onclick=()=>{if(GN&&GN.copyText)GN.copyText(fmtCoords(p.lat,p.lng));toast(L('نُسخت إحداثيات {name}','Coordinates of {name} copied').replace('{name}',p.name))};
@@ -417,6 +418,7 @@ function renderPlaces(){
     if((state.whispers||[]).length){const o=document.createElement('option');o.value='w';o.textContent=L('📶 أقرب إشارة معروفة','📶 Nearest known signal');sel.appendChild(o)}
     if(cur)sel.value=cur;
   }
+  applyPendingPinSel(); // 1.333: restored return/journey target once its option exists
   /* 1.190 (Hilal, correcting 1.189): NO places list on this page at
      all — nothing may sit above the pin box. The newest pin lives
      in its card below («المكان المثبّت الجديد», renderJourney);
@@ -482,7 +484,7 @@ function renderReturnLists(){
       d.innerHTML='<span>'+label+' <span class="dim">'+dist+'</span></span>';
       d.onclick=()=>{if(sel)sel.value=val;startedOver=false;renderArrow();renderHomeArrow();
         if(val==='w'){const t=arrowTargetObj();if(t)openMapAt(t.lat,t.lng,'w');else openMap()}
-        else{const p=pl[+val.slice(1)];if(p)openPlaceOrNotice(p)} // 1.317: same notice in «العودة إلى مكان مثبّت»
+        else{const p=pl[+val.slice(1)];if(p){pinDoorMode='return';openPlaceOrNotice(p);pinDoorMode=null}} // 1.317 notice; 1.333 return-mode pin session
         renderReturnLists()};
       box.appendChild(d);
     };
@@ -501,7 +503,7 @@ function renderReturnLists(){
    الجديد») shows the same «نزّل حزمة هذا المكان» notice, gone within
    two seconds, when no downloaded pack covers it — like saved places
    and the return list (1.317). The journey starts only when covered. */
-const jpEl=$('journeyPlace');if(jpEl)jpEl.onclick=()=>{const pl=state.places||[];if(!pl.length)return;const p=pl[pl.length-1];if(!placePackCovered(p)){toast(L('نزّل حزمة هذا المكان','Download this place’s pack'),2000);return}journeyPin={lat:p.lat,lng:p.lng};unhidePlace(p);openMapAt(p.lat,p.lng)};
+const jpEl=$('journeyPlace');if(jpEl)jpEl.onclick=()=>{const pl=state.places||[];if(!pl.length)return;const p=pl[pl.length-1];if(!placePackCovered(p)){toast(L('نزّل حزمة هذا المكان','Download this place’s pack'),2000);return}journeyPin={lat:p.lat,lng:p.lng};unhidePlace(p);pinDoorMode='journey';openMapAt(p.lat,p.lng)};
 $('homeArrowGlyph').onclick=()=>{if(startedOver){returnListOpen=true;renderReturnLists();return}const t=arrowTargetObj();if(t){openMapAt(t.lat,t.lng,t.kind);return}const p=nearestPlace();if(p)openMapAt(p.lat,p.lng);else openMap()};
 $('homeArrowText').onclick=()=>{if(startedOver){returnListOpen=true;renderReturnLists();return}const t=arrowTargetObj();if(t){openMapAt(t.lat,t.lng,t.kind);return}const p=nearestPlace();if(p)openMapAt(p.lat,p.lng);else openMap()};
 let headingUp=false,lastBearingApplied=null,courseFix=null,gpsCourse=null,gpsCourseTs=0;
@@ -952,7 +954,7 @@ function renderFlickers(){
 function refresh(){
   if(GN){
     sig=J(GN.getSignal(),{});state=J(GN.getState(),{});
-    hidePinsOnStartup(); // 1.332: hide only after the task was removed from Recents
+    hidePinsOnStartup(); // 1.332/1.333: pins + return/journey session kept while task active, hidden/cleared only after Recents removal
     const loc=J(GN.getLocation(),{});if(loc.lat)myLoc=loc;
     if(!setupFilled&&(state.name!==undefined||state.template!==undefined)){fillSetup();setupFilled=true}
     try{relocalizePlaceNames()}catch(e){}
@@ -1073,7 +1075,7 @@ function releaseArrivedTarget(){
   // choosing a place while standing on it no longer self-clears.
   const d=hav(myLoc.lat,myLoc.lng,t.lat,t.lng);
   const r=arrivTick('rel:'+t.lat.toFixed(5)+','+t.lng.toFixed(5),d,30,55);
-  if(r.fired){sel.value='';startedOver=false}
+  if(r.fired){sel.value='';startedOver=false;clearPinSession()} // 1.333: arrival ends the pin session
 }
 window.__onLoc=l=>{if(l&&l.lat){if(!fixSane(l))return;if(courseFix&&hav(courseFix.lat,courseFix.lng,l.lat,l.lng)>=6){gpsCourse=brg(courseFix.lat,courseFix.lng,l.lat,l.lng);gpsCourseTs=Date.now();courseFix=l}else if(!courseFix)courseFix=l}myLoc=l;noteDispLoc(l);releaseArrivedTarget();renderArrow();renderPlaces();renderJourney();renderMapUser();renderLocStatus();updateNav();checkPinBells();renderCompass();applyHeadingUp();if(curPage==='map')refreshPackEstThrottled()}
 
@@ -2038,6 +2040,9 @@ function syncWakeLock(){
   }catch(e){wlPending=false}
 }
 document.addEventListener('visibilitychange',syncWakeLock);
+document.addEventListener('visibilitychange',()=>{ // 1.333: pins repaint on return from background
+  if(!document.hidden&&typeof curPage!=='undefined'&&curPage==='map'){try{renderMapPlaces()}catch(_){}try{updateNav()}catch(_){}}
+});
 window.addEventListener('pagehide',wlRelease);
 function openMap(){
   /* 1.275 (Hilal's order: «نظام الخط المتقطع طبّقيه لكل الأوضاع —
@@ -2055,6 +2060,16 @@ function openMap(){
       if(navKind==='w')hideAllPlacePins();else focusPlaceAt(t.lat,t.lng)}
   }
   showPage('map');
+  /* 1.333: with a pin armed (saved/return/journey, restored after a
+     background return) opening the map must show that pin — the
+     camera used to sit on myLoc at zoom 11 with the pin off-screen,
+     which read as «the pin disappeared». Only when it is outside
+     the current view; a map already framing it is left alone. */
+  if(navTarget&&mapObj){
+    let inside=false;
+    try{inside=mapObj.getBounds().contains([navTarget.lng,navTarget.lat])}catch(e){}
+    if(!inside)try{mapObj.flyTo({center:[navTarget.lng,navTarget.lat],zoom:Math.max(mapObj.getZoom(),14)})}catch(e){}
+  }
 }
 // 1.145 (Hilal, field report 2026-11-24): walking back to his start pin, the
 // map opened on an unpainted view — roads cream-empty, satellite all black —
@@ -2158,6 +2173,16 @@ function openMapAt(lat,lng,kind){
     headStableVal=null;gameStableVal=null;
   }
   if(!journeyPin||journeyPin.lat!==lat||journeyPin.lng!==lng)journeyPin=null;
+  /* 1.333 (Hilal: pin-keeping worked only from Saved Places — add the
+     return mode and the newly-pinned/journey mode). Those doors armed
+     navTarget/journeyPin/return-select in memory only, so an activity
+     recreation while the task stayed in Recents lost the pin's ring,
+     arrow, line and counter even though the place stayed saved. The
+     armed place session is now recorded (mode + coords) and restored
+     on startup while the task is still active; a signal target clears
+     it (pins hide for signals, 1.268). */
+  if(kind==='w')clearPinSession();else savePinSession(lat,lng,pinDoorMode||(journeyPin?'journey':'place'));
+  pinDoorMode=null;
   /* 1.160: open a LINE SESSION for the along-track counter — the origin is
      the saved place he is standing on (<=30 m) when there is one (the
      pin-to-pin case), otherwise his position right now; the baseline is
@@ -2428,12 +2453,12 @@ function initMap(){
     }catch(e){}
     try{
       mapObj=new maplibregl.Map({container:'mapView',style:localizeStyle(mapStyleUnified()),
-        center:myLoc?[myLoc.lng,myLoc.lat]:[57.83,22.38],zoom:11,
+        center:(typeof navTarget!=='undefined'&&navTarget)?[navTarget.lng,navTarget.lat]:(myLoc?[myLoc.lng,myLoc.lat]:[57.83,22.38]),zoom:(typeof navTarget!=='undefined'&&navTarget)?14:11,
         attributionControl:false /* 1.246: no info button/text on the map (roads + satellite) at Hilal's order; source credit stays in the text below the map */,minZoom:7,maxZoom:18});
       mapObj.addControl(new maplibregl.NavigationControl({showCompass:false}));
       mapObj.on('load',()=>{mapStyleOk=true;renderMapPlaces();renderMapUser()});
       mapObj.once('idle',()=>{warmSatTiles()}); /* 1.297 */
-      mapObj.on('style.load',()=>{updateNav();renderMapUser();try{mapObj.once('idle',()=>{warmSatTiles()})}catch(e){}}); /* 1.297 re-warm */
+      mapObj.on('style.load',()=>{_placesSig=null;renderMapPlaces();updateNav();renderMapUser();try{mapObj.once('idle',()=>{warmSatTiles()})}catch(e){}}); /* 1.297 re-warm */
       mapObj.on('rotate',()=>{if(!mapGesturing){rotDart();updatePtr()}});
       /* 1.265: track real user gestures (originalEvent) so heading-up
          bearing writes never fight pinch zoom/pan/rotate. */
@@ -2577,11 +2602,58 @@ function hideAllPlacePins(){
    the same activity also keeps a pin he has since headed to. Only a
    recorded Recents removal hides the pins (places stay saved;
    heading back to any of them shows it via focusPlaceAt). */
+function readPinSession(){
+  // 1.333: native record first (synchronous commit); localStorage is
+  // only a mirror/fallback — its async flush can die with the process.
+  try{if(GN&&GN.getPinSession){const n=JSON.parse(GN.getPinSession()||'null');if(n&&isFinite(n.lat)&&isFinite(n.lng))return n}}catch(e){}
+  try{const s=JSON.parse(localStorage.getItem('pinSession')||'null');return s&&isFinite(s.lat)&&isFinite(s.lng)?s:null}catch(e){return null}
+}
+function savePinSession(lat,lng,mode){
+  pendingPinSession=null;pinSessionRestored=true; // live session supersedes any pending restore
+  const _ps=JSON.stringify({lat:lat,lng:lng,mode:mode||'place',journey:mode==='journey'});try{if(GN&&GN.savePinSession)GN.savePinSession(_ps)}catch(e){}try{localStorage.setItem('pinSession',_ps)}catch(e){}
+}
+function clearPinSession(){pendingPinSession=null;try{if(GN&&GN.clearPinSession)GN.clearPinSession()}catch(e){}try{localStorage.removeItem('pinSession')}catch(e){}}
+function clearPinSessionIf(lat,lng){
+  const s=readPinSession();
+  if((s&&s.lat===lat&&s.lng===lng)||(pendingPinSession&&pendingPinSession.lat===lat&&pendingPinSession.lng===lng))clearPinSession();
+}
+function applyPendingPinSel(){
+  const s=pendingPinSession;if(!s)return false;
+  const cur=readPinSession();if(!cur||cur.lat!==s.lat||cur.lng!==s.lng)return false; // superseded
+  const sel=$('arrowTarget');if(!sel||!sel.options)return false;
+  const i=(state.places||[]).findIndex(p=>p.lat===s.lat&&p.lng===s.lng);if(i<0)return false;
+  const v='p'+i;
+  if(!Array.from(sel.options).some(o=>o.value===v))return false;
+  sel.value=v;return sel.value===v;
+}
+function restorePendingPinSession(){
+  const s=pendingPinSession;if(!s||pinSessionRestored)return false;
+  if(!(state.places||[]).some(p=>p.lat===s.lat&&p.lng===s.lng)){clearPinSession();pinSessionRestored=true;return false}
+  try{
+    navTarget={lat:s.lat,lng:s.lng};navKind='place';
+    journeyPin=s.journey?{lat:s.lat,lng:s.lng}:null;
+  }catch(e){return false} // first refresh runs before navTarget/journeyPin declarations; retry next refresh
+  pinSessionRestored=true;
+  focusPlaceAt(s.lat,s.lng); // pin alone visible, as when he left it
+  applyPendingPinSel();
+  try{renderArrow();renderHomeArrow()}catch(_){}
+  try{updateNav()}catch(_){}
+  return true;
+}
 function hidePinsOnStartup(){
-  if(startupPinsHidden||!Array.isArray(state.places))return false;
-  startupPinsHidden=true;
-  if(GN&&GN.consumePinTaskWasOpen&&GN.consumePinTaskWasOpen())return false;
-  return hideAllPlacePins();
+  if(!Array.isArray(state.places))return false;
+  if(!startupPinsHidden){
+    startupPinsHidden=true;
+    if(GN&&GN.consumePinTaskWasOpen&&GN.consumePinTaskWasOpen()){
+      pendingPinSession=readPinSession(); // 1.333: return/journey session survives while task active
+      restorePendingPinSession();
+      return false;
+    }
+    clearPinSession(); // 1.333: Recents removal ends the session with the pins
+    return hideAllPlacePins();
+  }
+  restorePendingPinSession();
+  return false;
 }
 /* 1.251 (Hilal's order): hiding the pin hides the yellow target ring
    with it — the ring never stays alone on the map. The ring is drawn
@@ -2608,7 +2680,8 @@ function renderMapPlaces(){
      popup) even when nothing changed. Same places, same language,
      same visible count: the standing markers are already right. */
   const sig=uiLang+'|'+JSON.stringify((state.places||[]).map(p=>[p.name,p.lat,p.lng,p.hidden?1:0,p.savedAt||0]));
-  if(sig===_placesSig&&mapMarkers.length===(state.places||[]).filter(p=>!p.hidden).length)return;
+  if(sig===_placesSig&&mapMarkers.length===(state.places||[]).filter(p=>!p.hidden).length
+    &&mapMarkers.every(m=>{try{const el=m.getElement();return el&&el.isConnected}catch(e){return false}}))return; // 1.333: detached markers rebuild
   _placesSig=sig;
   mapMarkers.forEach(m=>m.remove());mapMarkers=[];
   (state.places||[]).forEach(p=>{
@@ -2654,7 +2727,7 @@ function renderMapPlaces(){
       const arr=(state.places||[]).slice();
       let idx=arr.findIndex(q=>q.name===p.name&&q.lat===p.lat&&q.lng===p.lng);
       if(idx<0)idx=arr.indexOf(p);
-      if(idx>=0)arr[idx]={...p,hidden:true};
+      if(idx>=0)arr[idx]={...p,hidden:true};clearPinSessionIf(p.lat,p.lng); // 1.333: manual hide ends the session
       GN&&GN.savePlaces(JSON.stringify(arr));state.places=arr;
       try{pop.remove()}catch(_){}
       try{renderMapPlaces()}catch(_){}

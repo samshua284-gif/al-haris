@@ -765,8 +765,15 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface public void savePlaces(String json) {
-            G.p(MainActivity.this).edit().putString("places", json).apply();
+            // 1.333: commit, not apply — a background process kill could
+            // lose the un-hide write, so a saved pin he had just opened
+            // came back hidden after returning from Recents.
+            G.p(MainActivity.this).edit().putString("places", json).commit();
         }
+        /* 1.333: armed pin session, native + synchronous (see G). */
+        @JavascriptInterface public void savePinSession(String json) { G.setPinSession(MainActivity.this, json); }
+        @JavascriptInterface public String getPinSession() { return G.pinSession(MainActivity.this); }
+        @JavascriptInterface public void clearPinSession() { G.setPinSession(MainActivity.this, ""); }
 
 
         @JavascriptInterface public void cancelSos() {
