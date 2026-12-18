@@ -61,18 +61,6 @@ public class MainActivity extends Activity {
     }
 
     private WebView web;
-    /* 1.332: whether the pin task was already open when this activity
-       was created (background/Recents return or recreation), captured
-       before this creation records it open again. Consumed once by
-       the page; a page reload in this same activity counts as open. */
-    private boolean pinTaskWasOpen = true;
-    private boolean pinTaskStateConsumed = false;
-    /* 1.337: set once this process has created MainActivity. A later
-       creation in the SAME process (return from the home screen while
-       the task stayed in the active apps, activity recreation) keeps
-       the pin; after removal from the active apps the process is gone
-       or the record below was closed by the removal itself. */
-    private static boolean pinProcessSeen = false;
     private LocationManager lm;
     private Ringtone alarm;
     private boolean alarmOn = false;
@@ -98,107 +86,6 @@ public class MainActivity extends Activity {
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
-        // 1.332: capture the previous task state before marking this
-        // task open. False means WatchService saw the task removed
-        // from Recents; true means it stayed active in the background.
-        // 1.334 (Hilal's screenshot: after closing from the active
-        // apps and reopening, the pin stayed on the map): the record
-        // alone is not enough — onTaskRemoved only fires while
-        // WatchService is running, so a swipe with the service stopped
-        // left the record open and the pin standing in every mode.
-        // A task removed from Recents starts fresh with a null bundle,
-        // so 1.334 also required the saved bundle.
-        // 1.335 (Hilal: hiding after removal from the active apps now
-        // succeeds in every mode, but KEEPING the pin and its guidance
-        // failed when he swiped the app closed to the home screen
-        // while its task stayed in the active apps): the null bundle
-        // alone is not proof of removal either — returning from the
-        // home screen can create a fresh instance over the still-
-        // active task (standard launchMode; now singleTask), and a
-        // background process kill can discard the saved bundle while
-        // the task record stays in Recents. Both still run in the
-        // SAME task: not the task root, or the same task id as last
-        // time. A removed task relaunches as a NEW task (new id,
-        // root, null bundle) and still hides the pin in every mode.
-        // 1.336 (Hilal, again, all three modes: keeping the pin and
-        // its guidance on closing to the home screen still failed,
-        // while hiding after removal from the active apps succeeded):
-        // the bundle/task-id conditions above still read a home-screen
-        // return as a removal on his phone — a relaunched task need
-        // not keep its id or its saved bundle, so every such return
-        // hid the pin in saved/return/journey alike. The decision is
-        // now the EVENT alone: the pin and its guidance stand unless
-        // WatchService.onTaskRemoved recorded the task being removed
-        // from the active apps. To make that event reliable, the
-        // watcher is (re)started on every resume and pause below, so
-        // it is always running to receive the removal; closing to the
-        // home screen, locking, process death and relaunch never
-        // close the record.
-        // 1.337 (Hilal's video: Close-all from the active apps, then
-        // the pin and its guidance STILL stood — the وضع was reversed):
-        // onTaskRemoved alone did not record that removal on his phone
-        // (service not running / Close-all kills without the callback),
-        // so event-alone could keep but never hide. Now every removal
-        // path closes the record — WatchService.onTaskRemoved AND
-        // MainActivity.onDestroy with isFinishing (below) — and a fresh
-        // creation keeps the pin only on positive proof the task stayed
-        // active: same process, saved bundle, not task root, or the
-        // same recorded task id. Closing to the home screen gives that
-        // proof (same process/task, guidance re-armed in the page);
-        // removal from the active apps gives none of it (record closed,
-        // new task, null bundle, new process), so the pin and its
-        // guidance hide in saved/return/journey alike.
-        // 1.338 (Hilal: hiding after removal from the active apps now
-        // succeeds, but keeping the pin + guidance after closing to
-        // the home screen still fails, all three modes): 1.337's
-        // positive-proof conditions still read some home-screen
-        // returns as removals on his phone (activity finished by
-        // Back, process/activity recreated with a null bundle and a
-        // new task id while the task stayed in the active apps).
-        // The decision is the recorded EVENT alone again, as in
-        // 1.336 — which kept correctly — but removal recording is
-        // now the proven 1.337 pair (onTaskRemoved AND onDestroy
-        // isFinishing), and Back no longer finishes the activity
-        // (onBackPressed below moves the task to the back, exactly
-        // closing to the home screen with the task active), so
-        // isFinishing can no longer be a home-screen close in
-        // disguise. Only removal from the active apps closes the
-        // record; every other return keeps pin + guidance.
-        // 1.339 (Hilal: «تعبت والله عدنا الى العملية العكسية», then
-        // his own diagnosis «ربما السبب في إخفاء الدبوس يدويًا من
-        // زر الإخفاء»): two home-close leaks remained. (a) Predictive
-        // back finished the activity without onBackPressed (see
-        // registerBackCallback). (b) The map popup's manual
-        // «إخفاء من الخريطة» button cleared the armed pin session,
-        // so no return could restore pin + guidance. Both closed;
-        // the proven removal recorders are untouched.
-        // 1.340 (Hilal: «لم يتغير شيء، يبقى الدبوس والإشارة بعد
-        // الإغلاق من التطبيقات النشطة»): keeping after the home
-        // close now works (1.339), but hiding after removal from
-        // the active apps does not — neither removal recorder
-        // reaches his phone (Close-all/swipe kills without
-        // onTaskRemoved and without onDestroy isFinishing), so the
-        // event-alone decision of 1.336/1.338/1.339 can keep but
-        // never hide. The bundle/task-id discriminator of
-        // 1.334/1.337 DID hide correctly every time; it only broke
-        // keeping because Back finished the activity, making a
-        // home close indistinguishable from a removal. Back no
-        // longer finishes anything (1.338/1.339), so the
-        // discriminator is restored on top of that fix: keep only
-        // if the record is open AND this creation is provably the
-        // same task — a saved bundle (recreation / process death
-        // while the task stayed in the active apps) or the same
-        // task id as last time. Removal from the active apps
-        // relaunches as a NEW task: new id, null bundle, so pin +
-        // guidance hide in saved/return/journey alike even when
-        // no recorder fired. Same-process is NOT proof: the
-        // foreground watcher can keep the process alive across a
-        // removal. The recorders stay as a second door.
-        int prevPinTaskId = G.pinTaskId(this);
-        pinTaskWasOpen = G.pinTaskOpen(this)
-            && (b != null || (prevPinTaskId != -1 && getTaskId() == prevPinTaskId));
-        G.setPinTaskOpen(this, true);
-        G.setPinTaskId(this, getTaskId());
         // 1.282 (Hilal: black screen unchanged at open): the manifest
         // theme GuardianTheme carries a navy window/splash background.
         // The old code reverted to the stock Material theme here —
@@ -344,7 +231,6 @@ public class MainActivity extends Activity {
         });
         web.addJavascriptInterface(new Bridge(), "GN");
         setContentView(web);
-        registerBackCallback(); // 1.339: predictive Back = home-screen close, never a finish
         web.loadUrl("https://app.local/index.html");
         requestPerms(); // 1.288: after load starts, not before the WebView exists
         // 1.204: the direct-send verdict receiver (see directPress below).
@@ -385,17 +271,6 @@ public class MainActivity extends Activity {
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
                 != PackageManager.PERMISSION_GRANTED) need.add(Manifest.permission.POST_NOTIFICATIONS);
         if (!need.isEmpty()) requestPermissions(need.toArray(new String[0]), 1);
-    }
-
-    /* 1.336: the watcher must be running whenever the task might be
-       removed from the active apps, or onTaskRemoved never fires and
-       the pin would stand after removal. (Re)start it on resume and
-       on pause (still visible, so the foreground-service start is
-       allowed), whenever location permission is held. */
-    private void startWatcherIfPermitted() {
-        if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
-            || checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED)
-            startWatcher();
     }
 
     private void startWatcher() {
@@ -457,7 +332,6 @@ public class MainActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
-        startWatcherIfPermitted(); // 1.336: watcher alive to record Recents removal
         G.setUiAlive(this, true);
         /* 1.219: the UI is back, so the watcher/UI hold the salawat again —
            cancel any alarm armed at swipe time (no parallel chain). */
@@ -477,53 +351,9 @@ public class MainActivity extends Activity {
     }
     @Override protected void onPause() {
         super.onPause();
-        startWatcherIfPermitted(); // 1.336: still visible here; keep watcher for onTaskRemoved
         G.setUiAlive(this, false);
         try { if (smgr != null) smgr.unregisterListener(azListener); } catch (Exception ignored) {}
         try { lm.removeUpdates(uiLoc); } catch (Exception ignored) {}
-    }
-
-    /* 1.338: Back (button or gesture) closes the app to the home
-       screen WITHOUT finishing the activity: the task stays in the
-       active apps with the pin and its guidance standing, exactly
-       Hilal's home-screen close. Before this, Back at the root
-       finished MainActivity, onDestroy saw isFinishing, and the
-       1.337 removal recorder read a home-screen close as a removal
-       from the active apps. Removal itself still finishes the
-       activity, so the recorder below keeps hiding the pin then.
-       1.339: onBackPressed alone was not enough on Hilal's phone —
-       with predictive back (targetSdk 34, current Samsung Android)
-       the system handles Back itself and finishes the root
-       activity WITHOUT calling onBackPressed, so his home-screen
-       close still read as a removal and the pin + guidance fell,
-       while hiding after Recents removal kept succeeding. The
-       platform callback below is the path predictive back actually
-       delivers; registering it makes Back move the task to the
-       back on every Android version, and onBackPressed remains
-       the pre-33 / legacy path. Neither finishes anything. */
-    @Override public void onBackPressed() {
-        moveTaskToBack(true);
-    }
-
-    private void registerBackCallback() {
-        if (Build.VERSION.SDK_INT < 33) return;
-        try {
-            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
-                android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT,
-                () -> moveTaskToBack(true));
-        } catch (Exception ignored) {}
-    }
-
-    /* 1.337: second removal recorder. Swiping/Close-all from the
-       active apps finishes this activity (isFinishing) even when
-       WatchService is not running to receive onTaskRemoved — Hilal's
-       video case. Closing to the home screen, locking, background
-       process death and configuration recreation do NOT finish it,
-       so they never close the record and the pin stands. commit()
-       inside setPinTaskOpen puts it on disk before any kill. */
-    @Override protected void onDestroy() {
-        if (isFinishing()) G.setPinTaskOpen(this, false);
-        super.onDestroy();
     }
 
     /* 1.168: smart location cadence — fast (1 s / 1 m) while the map is
@@ -816,14 +646,6 @@ public class MainActivity extends Activity {
         /* 1.284: the caravan motion toggle, persisted natively. */
         @JavascriptInterface public void setMotionOn(boolean on) { G.setMotionOn(MainActivity.this, on); }
         @JavascriptInterface public boolean getMotionOn() { return G.motionOn(MainActivity.this); }
-        /* 1.332: one answer per activity for hidePinsOnStartup. A
-           reload of the page inside this activity is still the same
-           active task, so after the first answer it reports open. */
-        @JavascriptInterface public boolean consumePinTaskWasOpen() {
-            boolean wasOpen = pinTaskStateConsumed || pinTaskWasOpen;
-            pinTaskStateConsumed = true;
-            return wasOpen;
-        }
         /* 1.138: the UI language, shared with the WatchService so its
            persistent notification speaks the same language. */
         @JavascriptInterface public void setUiLang(String l) {
@@ -924,15 +746,8 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface public void savePlaces(String json) {
-            // 1.333: commit, not apply — a background process kill could
-            // lose the un-hide write, so a saved pin he had just opened
-            // came back hidden after returning from Recents.
-            G.p(MainActivity.this).edit().putString("places", json).commit();
+            G.p(MainActivity.this).edit().putString("places", json).apply();
         }
-        /* 1.333: armed pin session, native + synchronous (see G). */
-        @JavascriptInterface public void savePinSession(String json) { G.setPinSession(MainActivity.this, json); }
-        @JavascriptInterface public String getPinSession() { return G.pinSession(MainActivity.this); }
-        @JavascriptInterface public void clearPinSession() { G.setPinSession(MainActivity.this, ""); }
 
 
         @JavascriptInterface public void cancelSos() {

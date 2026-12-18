@@ -281,15 +281,8 @@ public class WatchService extends Service {
                 if (v != null) v.vibrate(android.os.VibrationEffect.createWaveform(
                     new long[]{0, 300, 120, 300, 120, 600}, -1));
             } catch (Exception ignored) {}
-            // 1.335: return into the standing task/activity, never a
-            // fresh instance stacked over it (that read as a Recents
-            // removal and hid the pin — Hilal's home-screen case).
             PendingIntent pi = PendingIntent.getActivity(this, 9,
-                new Intent(this, MainActivity.class)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
-                        | Intent.FLAG_ACTIVITY_CLEAR_TOP
-                        | Intent.FLAG_ACTIVITY_SINGLE_TOP),
-                PendingIntent.FLAG_IMMUTABLE);
+                new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE);
             Notification n = new Notification.Builder(this, "discovery3")
                 .setContentTitle(en() ? "The Guardian" : "الحارس")
                 .setContentText(text)
@@ -412,13 +405,8 @@ public class WatchService extends Service {
     }
 
     private Notification buildNotification(String text) {
-        // 1.335: same standing-task return as the discovery alert.
         PendingIntent pi = PendingIntent.getActivity(this, 0,
-            new Intent(this, MainActivity.class)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
-                    | Intent.FLAG_ACTIVITY_CLEAR_TOP
-                    | Intent.FLAG_ACTIVITY_SINGLE_TOP),
-            PendingIntent.FLAG_IMMUTABLE);
+            new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE);
         return new Notification.Builder(this, "guard")
             .setContentTitle(en() ? "The Guardian" : "الحارس")
             .setContentText(text)
@@ -460,11 +448,6 @@ public class WatchService extends Service {
        the alarm when it (re)starts, and the UI cancels it on resume, so
        the two never run as parallel chains. */
     @Override public void onTaskRemoved(Intent rootIntent) {
-        // 1.332: this swipe-away is the only event that closes the
-        // pin task; backgrounding/Home/lock never reach here. Record
-        // it synchronously before any stopSelf below, so the next
-        // open hides the pin even if the process is killed at once.
-        G.setPinTaskOpen(this, false);
         if (G.salawatOn(this)) G.scheduleSalawatAlarm(this);
         if (!G.armed(this) && !G.safePending(this) && !G.discoveryOn(this)) {
             stopForeground(true);

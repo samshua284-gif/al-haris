@@ -90,44 +90,6 @@ public class G {
        can race it. Default ON: only an explicit stop stills it. */
     public static boolean motionOn(Context c) { return p(c).getBoolean("motion_on", true); }
     public static void setMotionOn(Context c, boolean on) { p(c).edit().putBoolean("motion_on", on).commit(); }
-    /* 1.332 (Hilal's order): a visible pin must survive closing the
-       app to the background while its task remains in Recents, and
-       disappear only after the task itself is removed from Recents.
-       MainActivity records the task open at creation; false is written
-       only by a removal from Recents — WatchService.onTaskRemoved, and
-       since 1.337 also MainActivity.onDestroy when isFinishing (Close-
-       all on Hilal's phone recorded neither through the service alone).
-       Default true is the
-       event-based reading: no recorded Recents removal, no hiding —
-       including the first 1.332 open over a task left active by the
-       previous version. commit() both ways so a swipe-kill cannot
-       race the record. */
-    public static boolean pinTaskOpen(Context c) { return p(c).getBoolean("pin_task_open", true); }
-    public static void setPinTaskOpen(Context c, boolean open) {
-        p(c).edit().putBoolean("pin_task_open", open).commit();
-    }
-    /* 1.335: the task id MainActivity last ran in. A return into the
-       SAME task (still in the active apps — even if the process was
-       killed and the saved bundle discarded, or a fresh instance was
-       stacked over it) carries the same id; a task removed from the
-       active apps and relaunched is a NEW task with a new id. That
-       separates Hilal's two field cases where the null-bundle test
-       alone could not: swipe-closed to the home screen with the task
-       still active (keep the pin) vs removed from the active apps
-       (hide it, 1.334). commit() so a background kill cannot race it. */
-    public static int pinTaskId(Context c) { return p(c).getInt("pin_task_id", -1); }
-    public static void setPinTaskId(Context c, int id) {
-        p(c).edit().putInt("pin_task_id", id).commit();
-    }
-    /* 1.333: the armed pin session (saved/return/journey mode + coords)
-       lives natively with commit(): WebView localStorage flushes
-       asynchronously and a background process kill could lose a just
-       recorded session, so the pin vanished on return from Recents
-       even though the task stayed active. */
-    public static String pinSession(Context c) { return p(c).getString("pin_session", ""); }
-    public static void setPinSession(Context c, String json) {
-        p(c).edit().putString("pin_session", json == null ? "" : json).commit();
-    }
     public static boolean delivered(Context c) { return p(c).getBoolean("delivered", false); }
     public static boolean safePending(Context c) { return p(c).getBoolean("safe_pending", false); }
 
