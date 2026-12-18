@@ -97,7 +97,7 @@ function applyStaticLang(){
    1.143, so the exact-match walker missed it at every version bump and
    the footer never translated. The walker skips #appFooter (above) and
    footerPaint owns its text in both languages. */
-const APP_VERSION='1.342';
+const APP_VERSION='1.343';
 function footerPaint(){const f=$('appFooter');if(f)f.textContent=L('الحارس ','The Guardian ')+APP_VERSION+L(' — مشروع مجاني لكل إنسان، في كل بلد.',' — a free project for every human, in every country.')}
 function localizeStyle(st){
   if(uiLang!=='en'||!st)return st;
@@ -3115,6 +3115,7 @@ function updatePtr(){
           if(!lastH||nowT-lastH.ts>=250){hh.push({v:ptr._smPh,ts:nowT});while(hh.length&&nowT-hh[0].ts>3500)hh.shift()}
           ptr._phTurned=hh.length?Math.abs(((ptr._smPh-hh[0].v+540)%360)-180):0;
         }
+        ptr._corrEv=false;
         if(ptr._phDevMax==null||nowT-(ptr._phDevMaxTs||0)>8000||phDev>ptr._phDevMax){ptr._phDevMax=phDev;ptr._phDevMaxTs=nowT}
         if(ptr._fastGreenUntil&&nowT<ptr._fastGreenUntil){
           if(phDev<=24&&(moveDevS==null||Math.abs(moveDevS)<=34)){
@@ -3123,14 +3124,34 @@ function updatePtr(){
           }else ptr._fastGreenUntil=0;
         }
         if(!ptr._fastGreenUntil){
-          const corrected=moving&&moveDevS!=null&&Math.abs(moveDevS)<=18&&phDev<=20&&ptr._phDevMax>=30&&(ptr._phDevMax-phDev)>=18&&(ptr._phTurned||0)>=15;
+          /* 1.343 (Hilal: arrow+line late to green on straightening).
+             Measured 1.342 walking: correction from 30 deg took 5.5 s
+             to green (20 deg: 4.0 s; compass offset +18: 6.7 s), while
+             sitting already answered in ~0.35 s. Three stacked delays:
+             fast-green demanded phDevMax>=30 (a 20 deg correction could
+             never earn it), short chord <=18, and 900 ms sustain — and
+             the fast-yellow hold, persisting on chord>=14, called
+             pinYellow every frame, wiping the alignment timer so the
+             sustain could never accumulate until the chord fell <22.
+             Now: correction evidence = phone turned back (max>=18,
+             drop>=14, turned>=12, front <=20) AND travel closing
+             (short chord <=28 and straighter than the long chord),
+             sustain 300 ms; proven correction releases the yellow
+             hold instead of being wiped by it, earning clears it, and
+             the yellow timer cannot refire on a fixed compass offset
+             during the fast-green hold. Borrow traps stay shut: phone
+             held at the pin never turned (no max/drop), phone-only
+             turn while walking deviated leaves short chord ~= long
+             chord (no closing). Measured: 30 deg 1.5 s, 20 deg 1.4 s,
+             offset +18 1.5 s; swing/borrow/phone-only unchanged. */
+          const corrected=moving&&moveDevS!=null&&Math.abs(moveDevS)<=28&&phDev<=20&&ptr._phDevMax>=18&&(ptr._phDevMax-phDev)>=14&&(ptr._phTurned||0)>=12&&(moveDev==null||Math.abs(moveDevS)<=Math.abs(moveDev)-0.5);ptr._corrEv=corrected;
           if(corrected){
             if(!ptr._alignSince)ptr._alignSince=nowT;
-            if(nowT-ptr._alignSince>=900){
+            if(nowT-ptr._alignSince>=300){
               ptr._fastGreenUntil=nowT+6000;
               const a=Math.max(-8,Math.min(8,phSigned))*Math.PI/180;
               ptr._devVec={x:Math.sin(a),y:Math.cos(a),ts:nowT};devSm=Math.abs(a*180/Math.PI);ptrGreen=true;
-              ptr._phDevMax=phDev;ptr._phDevMaxTs=nowT;ptr._alignSince=0;
+              ptr._phDevMax=phDev;ptr._phDevMaxTs=nowT;ptr._alignSince=0;ptr._fyHold=0;ptr._fySince=0;ptr._fySide=0;ptr._fyCorrSince=0;ptr._fyRelSince=0;
             }
           }else ptr._alignSince=0;
         }
@@ -3200,7 +3221,7 @@ function updatePtr(){
            short<10 flashed green 2 s into a real -30 deg walk). */
         const persists=(phRel!=null?Math.sign(phRel)===side&&Math.abs(phRel)>=9
           :phS!=null&&Math.sign(phS)===side&&Math.abs(phS)>=12)||
-          (moveDevS!=null&&Math.sign(moveDevS)===side&&Math.abs(moveDevS)>=14);
+          (moveDevS!=null&&Math.sign(moveDevS)===side&&Math.abs(moveDevS)>=22);
         const walkingNow=moving||(typeof dispWalking!=='undefined'&&dispWalking);
         /* Compass-offset correction release: he corrected back to
            straight but the phone front still reads +18 deg, so the
@@ -3211,13 +3232,14 @@ function updatePtr(){
            A deviated walk's chord dips below 8 deg only briefly
            in noise, so the second protects the hold there. */
         const relEv=walkingNow&&!(moveDevS!=null&&Math.sign(moveDevS)===side&&Math.abs(moveDevS)>=8);
-        if(persists&&relEv){
+        if(ptr._corrEv){ptr._fyHold=0;ptr._fySince=0;ptr._fySide=0;ptr._fyCorrSince=0;ptr._fyRelSince=0}
+        else if(persists&&relEv){
           if(!ptr._fyRelSince)ptr._fyRelSince=nowT;
           if(nowT-ptr._fyRelSince>=1000){ptr._fyHold=0;ptr._fySince=0;ptr._fySide=0;ptr._fyCorrSince=0;ptr._fyRelSince=0}
           else pinYellow(side);
         }else if(persists){ptr._fyRelSince=0;pinYellow(side)}
         else{ptr._fyHold=0;ptr._fySince=0;ptr._fySide=0;ptr._fyCorrSince=0;ptr._fyRelSince=0}
-      }else if(ptrGreen&&ev!=null){
+      }else if(ptrGreen&&ev!=null&&!(ptr._fastGreenUntil&&nowT<ptr._fastGreenUntil)){
         const side=Math.sign(ev);
         if(ptr._fySide!==side||!ptr._fySince){ptr._fySide=side;ptr._fySince=nowT}
         else if(nowT-ptr._fySince>=((sitStillFy&&(ptr._phTurned||0)>=12)?350:1000)){ /* 1.323: sitting, a proven real turn (front itself turned >=12 deg — a fixed compass offset never turns, magnetic slew is gyro-capped ~6 deg) fires yellow after 350 ms sustained instead of 1000; walking timer untouched */
