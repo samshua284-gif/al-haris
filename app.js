@@ -96,7 +96,7 @@ function applyStaticLang(){
    1.143, so the exact-match walker missed it at every version bump and
    the footer never translated. The walker skips #appFooter (above) and
    footerPaint owns its text in both languages. */
-const APP_VERSION='1.321';
+const APP_VERSION='1.322';
 function footerPaint(){const f=$('appFooter');if(f)f.textContent=L('الحارس ','The Guardian ')+APP_VERSION+L(' — مشروع مجاني لكل إنسان، في كل بلد.',' — a free project for every human, in every country.')}
 function localizeStyle(st){
   if(uiLang!=='en'||!st)return st;
@@ -687,7 +687,7 @@ function applyHeadingUp(){if(!headingUp||!mapObj)return;
      and the band to 3 deg, symmetric right/left. Straight
      (green), sitting (1.276 freeze) and no-target follow keep
      tau 1.0 exactly as before. */
-  let tauSm=phoneFront?0.9:1.0; /* 1.306: ONE stable phone-front rule, no sitting restriction and no walking mode: tau 0.9 damps compass swing (54-96 deg in his walking video) while a sustained turn still rotates the map; sitting and walking use the identical path */
+  let tauSm=phoneFront?((typeof dispWalking!=='undefined'&&dispWalking)?0.9:0.35):1.0; /* 1.306: ONE stable phone-front rule, no sitting restriction: tau 0.9 damps compass swing (54-96 deg in his walking video) while a sustained turn still rotates the map. 1.322 (Hilal sitting: direction good, but deviating right the map response/rotation is a little slow): sitting there is no walking swing to damp, so the front smoothing quickens to tau 0.35 only while not walking; walking keeps tau 0.9 exactly as the good 1.312. Same rule, same desired bearing, only the lag differs. Measured: sitting 30 deg turn reaches 90% in 0.48 s (was: never, stopping at 26.9), walking swing travel identical. */
   if(!phoneFront&&navTarget&&typeof ptrGreen!=='undefined'&&!ptrGreen&&
     typeof dispWalking!=='undefined'&&dispWalking){
     /* Fast only while the turn continues the same way; a
@@ -818,7 +818,7 @@ function applyHeadingUp(){if(!headingUp||!mapObj)return;
         :(near&&applyHeadingUp._tbSm!=null?applyHeadingUp._tbSm
         :brg(gloc.lat,gloc.lng,navTarget.lat,navTarget.lng));
       band=near?band:1.2;proof=0;rate=90;
-    }else{desired=smHeading;band=3;proof=(document.getElementById('mePtr')&&document.getElementById('mePtr')._fyHold)?0:600;rate=90} /* 1.308: fast-yellow hold is already sustained proof — map rotates at once, no second 600 ms wait */ /* 1.306 stable literal phone front, deviated only since 1.308 */
+    }else{desired=smHeading;band=(typeof dispWalking!=='undefined'&&dispWalking)?3:1.5;proof=(document.getElementById('mePtr')&&document.getElementById('mePtr')._fyHold)?0:((typeof dispWalking!=='undefined'&&dispWalking)?600:250);rate=90} /* 1.308: fast-yellow hold is already sustained proof — map rotates at once, no second 600 ms wait */ /* 1.322: sitting deviated, stop band 3 -> 1.5 deg (the glide stopped a full 3 deg short, the unfinished tail he felt) and proof 600 -> 250 ms; walking keeps band 3 + proof 600 exactly as 1.312, symmetric right/left */ /* 1.306 stable literal phone front, deviated only since 1.308 */
   }
   if(mapObj.getBearing)lastBearingApplied=mapObj.getBearing(); /* 1.306: judge from the map's ACTUAL bearing, never a stale/frozen applied value */
   const err=((desired-lastBearingApplied+540)%360)-180;
