@@ -96,7 +96,7 @@ function applyStaticLang(){
    1.143, so the exact-match walker missed it at every version bump and
    the footer never translated. The walker skips #appFooter (above) and
    footerPaint owns its text in both languages. */
-const APP_VERSION='1.324';
+const APP_VERSION='1.325';
 function footerPaint(){const f=$('appFooter');if(f)f.textContent=L('الحارس ','The Guardian ')+APP_VERSION+L(' — مشروع مجاني لكل إنسان، في كل بلد.',' — a free project for every human, in every country.')}
 function localizeStyle(st){
   if(uiLang!=='en'||!st)return st;
@@ -3955,6 +3955,19 @@ function refreshPackEst(){
    map-centre pack. Same numbers, same text; «موقعي الحالي» packs
    and tiles are untouched. */
 let _packEstSeq=0,_packEstPending=null;
+/* 1.325 (Hilal's report «لم يحدث شيء»: after 1.324 the estimate
+   still showed 623 «عنصر جديد» after updating his copied-coordinate
+   pack): 1.324 DID repaint the estimate — but for «موقعي الحالي»,
+   because finishing the coordinate pack clears the coordinate
+   result and the selector falls back to his GPS centre, a DIFFERENT
+   centre whose 25 km tile set legitimately differs by 623 tiles
+   (623 new + 3572 shared vs the pack's 4172 checked). The estimate
+   now stays pinned to the exact centre/radius of the pack that just
+   finished downloading/updating — so it reads ~0 new for THAT pack —
+   until he himself changes centre, radius, search or coordinates.
+   The download button follows the same pin, so what the estimate
+   shows is exactly what a press would fetch. */
+let _packEstPin=null;
 window.__onPackInfo=(seq,info)=>{
   if(seq!==_packEstSeq||!_packEstPending)return;
   const p=_packEstPending;_packEstPending=null;
@@ -3972,7 +3985,8 @@ function paintPackEst(c,radius,info){
 }
 function refreshPackEstNow(){
   if(!GN||(!GN.packInfo&&!GN.packInfoAsync))return;
-  const c=packCenterCoords();
+  const c=_packEstPin?{lat:_packEstPin.lat,lng:_packEstPin.lng,name:_packEstPin.name}:packCenterCoords();
+  const estRadius=_packEstPin?_packEstPin.radius:packRadius;
   if(!c){
     _packEstSeq++;_packEstPending=null;
     $('packEst').textContent=L('لم يُحدَّد موقعك بعد — فعّل GPS وامنح التطبيق إذن الموقع وانتظر ثوانٍ حتى تظهر نقطتك، أو اختر «مساحة محددة على الخريطة» وحرّك الخريطة إلى أي بقعة ونزّل حولها (يعمل بلا GPS تمامًا).','Your location is not fixed yet — turn on GPS, grant the app location permission and wait a few seconds for your dot, or choose Selected area on the map, move the map to any spot and download around it (works with no GPS at all).');
@@ -3982,11 +3996,11 @@ function refreshPackEstNow(){
   if(!packDownloading)$('btnDownloadPack').disabled=false;
   if(GN.packInfoAsync){
     const seq=++_packEstSeq;
-    _packEstPending={c:c,radius:packRadius};
-    GN.packInfoAsync(c.lat,c.lng,packRadius,seq);
+    _packEstPending={c:c,radius:estRadius};
+    GN.packInfoAsync(c.lat,c.lng,estRadius,seq);
     return;
   }
-  try{paintPackEst(c,packRadius,JSON.parse(GN.packInfo(c.lat,c.lng,packRadius)))}
+  try{paintPackEst(c,estRadius,JSON.parse(GN.packInfo(c.lat,c.lng,estRadius)))}
   catch(e){$('packEst').textContent=''}
 }
 /* 1.230 (Hilal's order): tapping a downloaded pack previews its place —
@@ -4237,17 +4251,27 @@ function startPackJob(job){
     }
     persistPackResume(true); // 1.245: saved before the first tile
   }
-  if(job.refresh){
+  /* 1.325 (Hilal: «فوق تنزيل الحزمة يظهر عدّاد فارغ تحته بدأ
+     التنزيل»): a SMART update has job.smart but no job.refresh, so
+     it fell into the download branch — empty download counter shown
+     above the button with «بدأ التنزيل حول…» under it, while its
+     real progress/completion painted in the update counter below,
+     leaving the empty counter and stale text forever. Smart update
+     is an update in the UI too, and any stale download counter is
+     cleared when it starts. */
+  if(job.refresh||job.smart){
     $('updProgWrap').classList.remove('hidden');
     $('updProgBar').style.width='0%';
     $('updProgTxt').textContent=job.smart?(L('بدأ تحديث «','Update started for “')+job.name+L('»…','”…')):(L('بدأ تحديث «','Update started for “')+job.name+L('» — يُعاد جلب كل بلاطاتها من جديد…','” — re-fetching all of its tiles…'));
+    $('packProgWrap').classList.add('hidden');
+    $('packProgBar').style.width='0%';$('packProgTxt').textContent='';
   }else{
     $('packProgWrap').classList.remove('hidden');
     const rp=plainPack&&packResume&&packResume.total?Math.round((packResume.done||0)/packResume.total*100):0;
     $('packProgBar').style.width=rp+'%'; // 1.245: resume never shows 0 again
   }
   if(job.kind==='base'){$('packProgTxt').textContent=L('بدأ تنزيل خريطة أساس عُمان…','Started downloading the Oman base map…');GN.downloadBase()}
-  else{if(!job.refresh)$('packProgTxt').textContent=job.resume?L('يُستأنف التنزيل حول «','Resuming the download around “')+job.name+L('» من حيث توقف — ما نزل لا يُنزَّل من جديد…','” where it stopped — what arrived is not downloaded again…'):L('بدأ التنزيل حول «','Download started around “')+job.name+L('»…','”…');GN.downloadPack(job.name,job.lat,job.lng,job.radius,!!job.refresh,!!job.smart,!!job.resume)}
+  else{if(!job.refresh&&!job.smart)$('packProgTxt').textContent=job.resume?L('يُستأنف التنزيل حول «','Resuming the download around “')+job.name+L('» من حيث توقف — ما نزل لا يُنزَّل من جديد…','” where it stopped — what arrived is not downloaded again…'):L('بدأ التنزيل حول «','Download started around “')+job.name+L('»…','”…');GN.downloadPack(job.name,job.lat,job.lng,job.radius,!!job.refresh,!!job.smart,!!job.resume)}
   updatePackButtons();
 }
 function queuePack(job){
@@ -4335,6 +4359,13 @@ window.__onPackDone=r=>{
     packResume.done=Math.max(packResume.done||0,r.tiles||0);
     persistPackResume(true);
   }
+  /* 1.325: pin the estimate to the finished pack's exact centre
+     (download AND smart update) before clearPackCentreResult's
+     repaint can fall back to «موقعي الحالي» — see _packEstPin. */
+  const finishedJob=packCurrentJob;
+  if(r.ok&&finishedJob&&finishedJob.kind==='pack'&&isFinite(finishedJob.lat)&&isFinite(finishedJob.lng))
+    _packEstPin={lat:finishedJob.lat,lng:finishedJob.lng,radius:+finishedJob.radius||packRadius,
+      name:(finishedJob.name||'').replace(/\s*\(\d+\s*(?:كم|km)\)\s*$/,'')};
   packCurrentJob=null;packResumeFloor=0;
   if(r.discarded){
     PT.textContent=packJobRefresh?L('أُلغي التحديث وحُذفت بلاطات هذه الجلسة.','Update cancelled — this session’s tiles were deleted.'):L('أُلغي التنزيل وحُذفت بلاطات هذه الجلسة.','Download cancelled — this session’s tiles were deleted.');
@@ -4364,6 +4395,11 @@ window.__onPackDone=r=>{
     PT.textContent=packJobRefresh?L('أُوقف التحديث — ما جُلب حُدّث، والباقي بقي بنسخته السابقة صالحًا.','Update stopped — what was fetched is updated; the rest kept its previous version, still valid.'):L('أُوقف التنزيل — ما نزل يبقى محفوظًا ويُستكمل لاحقًا.','Download stopped — what arrived stays saved and can be completed later.');
   }else{
     PT.textContent=packJobRefresh?L('تعذّر إكمال التحديث (انقطع الاتصال؟) — ما جُلب حُدّث والباقي بقي صالحًا؛ أعد التحديث لاستكماله.','The update could not finish (connection lost?) — what was fetched is updated and the rest stays valid; run the update again to complete it.'):L('تعذّر إكمال التنزيل (انقطع الاتصال؟) — ما نزل محفوظ، أعد المحاولة لاستكمال الباقي.','The download could not finish (connection lost?) — what arrived is saved; try again to complete the rest.');
+  }
+  /* 1.325: an update finishing must not leave the empty download
+     counter + «بدأ التنزيل» above the button (see startPackJob). */
+  if(packJobRefresh&&/^(بدأ التنزيل|يُستأنف التنزيل|Download started|Resuming the download)/.test($('packProgTxt').textContent||'')){
+    $('packProgWrap').classList.add('hidden');$('packProgBar').style.width='0%';$('packProgTxt').textContent='';
   }
   renderPacks();
   /* 1.324 (Hilal's report: after downloading a copied-coordinate pack
@@ -4451,7 +4487,7 @@ window.__onPlaceSearch=function(res){
     const b=document.createElement('button');b.className='btn small';b.style.display='block';b.style.margin='4px 0';b.style.textAlign='start';
     b.textContent='📍 '+r.name;
     b.onclick=()=>{
-      searchedPlace={lat:r.lat,lng:r.lng,name:r.short||r.name,nameLang:uiLang};
+      searchedPlace={lat:r.lat,lng:r.lng,name:r.short||r.name,nameLang:uiLang};_packEstPin=null; // 1.325
       fillPackCenters();$('packCenter').value='search';
       packSearchMsgKind='centre';paintPackSearchMsg();
       refreshPackEst();
@@ -4506,7 +4542,7 @@ function checkCoords(lat,lng){
 function doPackCoords(){
   const r=parseCoords($('packCoordInp').value);
   if(r.err){packCoordMsgKind='error';packCoordMsgArg=r.err;paintPackCoordMsg();return}
-  coordPlace={lat:r.lat,lng:r.lng,placeName:'',nameLang:''};
+  coordPlace={lat:r.lat,lng:r.lng,placeName:'',nameLang:''};_packEstPin=null; // 1.325
   fillPackCenters();$('packCenter').value='coords';
   packCoordMsgKind='centre';packCoordMsgArg=(GN&&GN.reversePlace)?'fetching':'';
   paintPackCoordMsg();
@@ -4546,7 +4582,7 @@ window.__onCoordName=function(res){
    this only removes the centre entry. If the coordinates were the chosen
    centre, selection returns clearly to My current location. */
 function doDeleteCoords(){
-  if(!coordPlace)return;
+  if(!coordPlace)return;_packEstPin=null; // 1.325
   if(packResume&&packResume.centreKind==='coords'&&!packDownloading)clearPackResume(); // 1.245
   const wasChosen=$('packCenter').value==='coords';
   coordPlace=null;
@@ -4563,7 +4599,7 @@ function doDeleteCoords(){
    searched place was the chosen centre, selection returns clearly to
    My current location. */
 function doDeleteSearch(){
-  if(!searchedPlace&&!lastSearchQuery)return;
+  if(!searchedPlace&&!lastSearchQuery)return;_packEstPin=null; // 1.325
   if(packResume&&packResume.centreKind==='search'&&!packDownloading)clearPackResume(); // 1.245
   const wasChosen=$('packCenter').value==='search';
   searchedPlace=null;lastSearchQuery='';
@@ -4579,10 +4615,10 @@ $('btnDelSearch').onclick=doDeleteSearch;
 $('btnDelCoords').onclick=doDeleteCoords;
 $('btnPackCoord').onclick=doPackCoords;
 $('packCoordInp').addEventListener('keydown',e=>{if(e.key==='Enter')doPackCoords()});
-$('packCenter').addEventListener('change',()=>{refreshPackEst();paintPackResume()}); // 1.245
+$('packCenter').addEventListener('change',()=>{_packEstPin=null;refreshPackEst();paintPackResume()}); // 1.245; 1.325 pin ends on his own centre change
 document.querySelectorAll('.packR').forEach(b=>b.onclick=()=>{
   document.querySelectorAll('.packR').forEach(x=>x.classList.remove('sel'));
-  b.classList.add('sel');packRadius=+b.dataset.r;refreshPackEst();paintPackResume(); // 1.245
+  b.classList.add('sel');packRadius=+b.dataset.r;_packEstPin=null;refreshPackEst();paintPackResume(); // 1.245; 1.325
 });
 $('btnDownloadPack').onclick=()=>{
   if(!GN||!GN.downloadPack)return;
@@ -4593,9 +4629,13 @@ $('btnDownloadPack').onclick=()=>{
     startPackJob({kind:'pack',name:j.name,lat:j.lat,lng:j.lng,radius:+j.radius,resume:true});
     return;
   }
-  const c=packCenterCoords();
+  /* 1.325: while the estimate is pinned to the finished pack, the
+     button downloads that same centre/radius — estimate and action
+     can never disagree about which «عناصر جديدة» are meant. */
+  const c=_packEstPin?{lat:_packEstPin.lat,lng:_packEstPin.lng,name:_packEstPin.name}:packCenterCoords();
+  const dlRadius=_packEstPin?_packEstPin.radius:packRadius;
   if(!c){alert(L('لا موقع معروف بعد: فعّل GPS وانتظر ثوانٍ، أو بدّل إلى «مساحة محددة على الخريطة».','No known location yet: turn on GPS and wait a few seconds, or switch to Selected area on the map.'));return}
-  const job={kind:'pack',name:c.name+' ('+packRadius+L(' كم',' km')+')',lat:c.lat,lng:c.lng,radius:packRadius};
+  const job={kind:'pack',name:c.name+' ('+dlRadius+L(' كم',' km')+')',lat:c.lat,lng:c.lng,radius:dlRadius};
   job.resumeState=packResumeSnapshot(job); // captured now, even if queued
   if(packDownloading){queuePack(job);return}
   startPackJob(job);
