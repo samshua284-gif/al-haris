@@ -97,7 +97,7 @@ function applyStaticLang(){
    1.143, so the exact-match walker missed it at every version bump and
    the footer never translated. The walker skips #appFooter (above) and
    footerPaint owns its text in both languages. */
-const APP_VERSION='1.330';
+const APP_VERSION='1.331';
 function footerPaint(){const f=$('appFooter');if(f)f.textContent=L('الحارس ','The Guardian ')+APP_VERSION+L(' — مشروع مجاني لكل إنسان، في كل بلد.',' — a free project for every human, in every country.')}
 function localizeStyle(st){
   if(uiLang!=='en'||!st)return st;
@@ -744,7 +744,21 @@ function applyHeadingUp(){if(!headingUp||!mapObj)return;
        the pin bearing swept to 270). The arrow already reflects to
        the pin at <=12 m (1.264); the map now turns with it. Only
        truly on the pin (<=2.5 m, direction meaningless) holds. */
-    if(dd<=2.5){calmBeyondSince=0;calmBeyondDir=0;bearingAnimN=0;applyHeadingUp._ts=now;return}
+    /* 1.331 (Hilal screenshot, remaining 1 m, compass جنوب غرب
+       244 deg: «عندما يكون اتجاه الهاتف للغرب مباشره في وضع
+       الدبوس السهم يشير الى جنوب غرب» + his clarification «في
+       السابق قمنا بالتعديل بدون وضع دبوس» — the earlier front
+       adjustment was without pin mode). Without a pin the map
+       rotates with the phone front, so the front arrow sits up;
+       in pin mode this <=2.5 m hold froze the map north-up on
+       the pin while the 1.327 arrow aimed at the front, so the
+       arrow lay south-west across the frozen map instead of
+       matching his front. The hold now applies only while
+       straight/green (map fixed on the pin path, 1.328);
+       deviated/yellow on the pin, the map rotates with the
+       (corrected) front exactly as without a pin, and the
+       front arrow sits up with it. */
+    if(dd<=2.5&&(typeof ptrGreen==='undefined'||ptrGreen)){calmBeyondSince=0;calmBeyondDir=0;bearingAnimN=0;applyHeadingUp._ts=now;return}
     const tb=brg(ploc.lat,ploc.lng,navTarget.lat,navTarget.lng);
     /* 1.273 (Hilal's choice 22:14: «الأخضر بالزاوية فقط بلا
        مترين» — he judged the 2 m rule a failure: far from the pin
@@ -3525,7 +3539,12 @@ function updatePtr(){
      front is on the pin line. Beyond 12 m nothing changes:
      1.305 rule stands — map with the phone front, arrow to the
      pin counter to it. No front reading: old tb aim/freeze. */
-  const sitAim=(ddPtr<=12&&!navTargetHidden()&&ptr._smPh!=null)?ptr._smPh:null;
+  /* 1.331: the front aim takes the same aligned-baseline
+     correction the map takes sitting (1.323), so arrow and map
+     agree on his true front — raw aim against a corrected map
+     left the arrow off his front by the compass offset. */
+  const sitAim=(ddPtr<=12&&!navTargetHidden()&&ptr._smPh!=null)
+    ?((ptr._smPh-((!(typeof dispWalking!=='undefined'&&dispWalking)&&ptr._fyBase!=null)?ptr._fyBase:0))+360)%360:null;
   // 1.238 (Hilal's report, 2026-12-16: two days earlier the arrow came
   // out with the dot near him): when the FIRST fix for a target already
   // lies inside R — or a new target is armed inside R — the freeze
