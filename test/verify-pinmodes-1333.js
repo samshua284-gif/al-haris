@@ -15,9 +15,9 @@ const man=read('src/AndroidManifest.xml'),build=read('build.sh');
 const gjava=read('src/java/com/hilalsameer/guardian/G.java'),main=read('src/java/com/hilalsameer/guardian/MainActivity.java');
 let pass=0,fail=0;
 function ok(n,c,x){if(c){pass++;console.log('PASS '+n)}else{fail++;console.log('FAIL '+n+(x!==undefined?' — '+x:''))}}
-ok('APP_VERSION 1.333',src.includes("const APP_VERSION='1.333';"));
-ok('manifest 1.333 vc334',man.includes('versionName="1.333"')&&man.includes('versionCode="334"'));
-ok('build.sh guardian-1.333.apk',build.includes('guardian-1.333.apk')&&!build.includes('guardian-1.332.apk'));
+ok('APP_VERSION 1.334',src.includes("const APP_VERSION='1.334';"));
+ok('manifest 1.334 vc335',man.includes('versionName="1.334"')&&man.includes('versionCode="335"'));
+ok('build.sh guardian-1.334.apk',build.includes('guardian-1.334.apk')&&!build.includes('guardian-1.333.apk'));
 ok('return door records return mode',src.includes("pinDoorMode='return';openPlaceOrNotice(p);pinDoorMode=null"));
 ok('journey door records journey mode',src.includes("pinDoorMode='journey';openMapAt(p.lat,p.lng)"));
 ok('saved door records saved mode',src.includes("if(fromSavedPlaces)pinDoorMode='saved'"));
@@ -33,6 +33,8 @@ ok('savePlaces synchronous commit (saved pin un-hide survives kill)',
 ok('JS session native-first',src.includes('GN.getPinSession')&&src.includes('GN.savePinSession(_ps)')&&src.includes('GN.clearPinSession'));
 ok('openMap flies to armed pin outside view',src.includes('getBounds().contains([navTarget.lng,navTarget.lat])'));
 ok('initMap centres on armed pin',src.includes('center:(typeof navTarget'));
+ok('1.334 fresh task (null bundle) hides even if service never recorded removal',
+  main.includes('pinTaskWasOpen = (b != null) && G.pinTaskOpen(this);'));
 ok('detached markers rebuild + style/visibility repaint',
   src.includes('el.isConnected')&&src.includes('_placesSig=null;renderMapPlaces()')&&src.includes('pins repaint on return from background'));
 
@@ -139,6 +141,17 @@ const places=()=>[{name:'a',lat:1,lng:2,hidden:false},{name:'b',lat:3,lng:4,hidd
   ok('G save writes native record',JSON.parse(native).lat===1&&JSON.parse(native).mode==='saved');
   p.run('clearPinSession()');
   ok('G clear empties native record',native===''&&!p.store.pinSession);
+}
+/* H: 1.334 — after removal from active apps, EVERY mode hides:
+   saved, return and journey sessions alike (answer false). */
+for(const mode of ['saved','return','journey']){
+  const p=makePage(false,{lat:3,lng:4,mode:mode,journey:mode==='journey'});
+  p.sb.state={places:places()};
+  let native=JSON.stringify({lat:3,lng:4,mode:mode,journey:mode==='journey'});
+  p.sb.GN.getPinSession=()=>native;p.sb.GN.clearPinSession=()=>{native=''};
+  p.run('hidePinsOnStartup()');
+  ok('H '+mode+'/removed: pin hidden, session cleared, nothing armed',
+    p.sb.state.places.every(q=>q.hidden)&&native===''&&!p.store.pinSession&&p.sb.navTarget===null&&p.sb.journeyPin===null);
 }
 console.log(pass+'/'+(pass+fail));
 process.exit(fail?1:0);

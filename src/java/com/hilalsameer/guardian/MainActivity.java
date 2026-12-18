@@ -95,7 +95,17 @@ public class MainActivity extends Activity {
         // 1.332: capture the previous task state before marking this
         // task open. False means WatchService saw the task removed
         // from Recents; true means it stayed active in the background.
-        pinTaskWasOpen = G.pinTaskOpen(this);
+        // 1.334 (Hilal's screenshot: after closing from the active
+        // apps and reopening, the pin stayed on the map): the record
+        // alone is not enough — onTaskRemoved only fires while
+        // WatchService is running, so a swipe with the service stopped
+        // left the record open and the pin standing in every mode.
+        // The activity's own saved state is the ground truth: a task
+        // kept in Recents (background, process kill, recreation)
+        // recreates this activity WITH its saved bundle; a task
+        // removed from Recents starts fresh with a null bundle.
+        // Both must agree the task stayed open to keep the pin.
+        pinTaskWasOpen = (b != null) && G.pinTaskOpen(this);
         G.setPinTaskOpen(this, true);
         // 1.282 (Hilal: black screen unchanged at open): the manifest
         // theme GuardianTheme carries a navy window/splash background.
