@@ -1004,20 +1004,39 @@ public class MainActivity extends Activity {
             return packInfoJson(lat, lng, radiusKm);
         }
 
+        /* 1.318 (Hilal's report: before downloading his 500 km pack the
+           estimate said 802 MB, after download it was 347.8 MB): the
+           old flat guess (vec 30 KB / sat 14 KB for EVERY tile)
+           grossly over-counted the many small desert/sea tiles.
+           Per-layer, per-zoom averages measured 2026-12-18 by sampling
+           real tiles from both sources around Adam, Sanaa and Cairo:
+           with them Adam's 500 km pack estimates ~350 MB against the
+           347.8 MB he actually downloaded, and a dense-city 50 km pack
+           still estimates honestly (~162 MB sampled ~144 MB). */
+        static long estTileBytes(boolean vec, int z) {
+            if (vec) return z <= 9 ? 30000L : z == 10 ? 8000L : z == 11 ? 5000L : 2500L;
+            return z <= 10 ? 8000L : z == 11 ? 9000L : z == 12 ? 8000L
+                    : z == 13 ? 7000L : z <= 15 ? 13000L : z == 16 ? 15000L
+                    : z == 17 ? 11000L : 8000L;
+        }
+
         private String packInfoJson(double lat, double lng, int radiusKm) {
             try {
                 int vec = 0, sat = 0, vecNew = 0, satNew = 0, shared = 0;
+                long newBytes = 0, totalBytes = 0;
                 for (int pass = 0; pass < 2; pass++) {
                     boolean isVec = pass == 0;
                     int zMax = isVec ? 13 : 18;
                     for (int z = 7; z <= zMax; z++) {
                         int[] r = tileRange(lat, lng,
                                 isVec ? radiusForZVec(radiusKm, z) : radiusForZSAT(radiusKm, z), z);
+                        long per = estTileBytes(isVec, z);
                         for (int x = r[0]; x <= r[1]; x++) for (int y = r[2]; y <= r[3]; y++) {
                             File f = tileFile(isVec ? "vec" : "sat", z, x, y);
                             if (isVec) vec++; else sat++;
+                            totalBytes += per;
                             if (tilePresent(f, isVec) || "404".equals(etagFor(f))) shared++;
-                            else if (isVec) vecNew++; else satNew++;
+                            else { if (isVec) vecNew++; else satNew++; newBytes += per; }
                         }
                     }
                 }
@@ -1026,8 +1045,8 @@ public class MainActivity extends Activity {
                 o.put("tiles", vec + sat + gl);
                 o.put("newTiles", vecNew + satNew + gl);
                 o.put("sharedTiles", shared);
-                o.put("mb", Math.round((vecNew * 30000L + satNew * 14000L + gl * 89000L) / 104857.6) / 10.0);
-                o.put("totalMb", Math.round((vec * 30000L + sat * 14000L + gl * 89000L) / 104857.6) / 10.0);
+                o.put("mb", Math.round((newBytes + gl * 89000L) / 104857.6) / 10.0);
+                o.put("totalMb", Math.round((totalBytes + gl * 89000L) / 104857.6) / 10.0);
                 o.put("glyphs", gl > 0);
                 return o.toString();
             } catch (Exception e) { return "{}"; }
