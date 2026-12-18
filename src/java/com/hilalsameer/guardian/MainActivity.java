@@ -290,8 +290,8 @@ public class MainActivity extends Activity {
     private SensorManager smgr;
     private Sensor rotSensor;
     private Sensor gameSensor; /* 1.307: game rotation vector (no magnetometer) — relative-rotation witness */
-    private float lastAz = -1f;
-    private float lastGameAz = -1f;
+    private volatile float lastAz = -1f; /* 1.320: reset from bridge thread */
+    private volatile float lastGameAz = -1f;
     private final float[] rotMat = new float[9];
     private final float[] remapped = new float[9];
     private final float[] orient = new float[3];
@@ -691,6 +691,15 @@ public class MainActivity extends Activity {
             });
         }
 
+        /* 1.320: the page asks for a fresh raw compass+game pair on
+           guidance entry and after a pack download — native pushes
+           only on >=1 deg change, so a still phone could otherwise
+           sit on a gated offset with no new push coming. Resetting
+           the last-sent values makes the next sensor event push. */
+        @JavascriptInterface public void requestAzimuth() {
+            lastAz = -1f;
+            lastGameAz = -1f;
+        }
         @JavascriptInterface public void requestLocation() {
             runOnUiThread(() -> {
                 if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED

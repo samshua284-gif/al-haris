@@ -96,7 +96,7 @@ function applyStaticLang(){
    1.143, so the exact-match walker missed it at every version bump and
    the footer never translated. The walker skips #appFooter (above) and
    footerPaint owns its text in both languages. */
-const APP_VERSION='1.319';
+const APP_VERSION='1.320';
 function footerPaint(){const f=$('appFooter');if(f)f.textContent=L('الحارس ','The Guardian ')+APP_VERSION+L(' — مشروع مجاني لكل إنسان، في كل بلد.',' — a free project for every human, in every country.')}
 function localizeStyle(st){
   if(uiLang!=='en'||!st)return st;
@@ -2055,6 +2055,66 @@ function healMapSoon(){
   },350);
 }
 let navLine=null;
+/* 1.320 (Hilal's report: after downloading a pack for a saved place
+   through copying its coordinate, the arrow and the dashed line
+   direction seem inaccurate — in ALL positions; the last direction
+   edit, 1.311, was very good and must not break). The 1.309/1.310
+   entry reset cleared only part of the guidance state: the pointer
+   element's own witnesses (smoothed phone front, travel trail,
+   deviation/corridor vectors) and the GPS course survived every
+   entry and the whole pack download, so the first seconds at the
+   place judged direction from where he had been before the
+   download, not where he is. And the gated azimuth could sit at a
+   capped offset with no new native push coming (native pushes only
+   on >=1 deg change, phone still). Fresh state is now COMPLETE and
+   shared: every entry (saved places, return, newest pin, signals)
+   and every finished pack download re-earns direction from live
+   witnesses only, and the native side is asked to re-push the raw
+   compass+game pair at once. The 1.311 rule itself is untouched:
+   a native azimuth, once arrived, is still never replaced by
+   deviceorientation. */
+function freshGuidanceState(){
+  ptrKey='';ptrGreen=false;ptrDevSigned=null;ptrLockBrg=null;
+  ptrSmooth=null;ptrFrozen=false;ptrFrozenKey='';ptrFrozenGeo=null;
+  smHeading=null;calmBeyondSince=0;calmBeyondDir=0;bearingAnimN=0;
+  applyHeadingUp._tbSm=null;applyHeadingUp._tbKey='';applyHeadingUp._ts=0;
+  headAnchor=null;gameAnchor=null;gatedHeading=null;
+  headStableVal=null;gameStableVal=null;headStableSince=0;gameStableSince=0;
+  gpsCourse=null;gpsCourseTs=0;courseFix=null;
+  const ptr=document.getElementById('mePtr');
+  if(ptr){ptr._smPh=null;ptr._smPhTs=0;ptr._signedSmPh=null;ptr._dSmPh=null;
+    ptr._smPhHist=[];ptr._trail=[];ptr._devVec=null;ptr._mapVec=null;
+    ptr._corr=null;ptr._corrActive=false;ptr._corrWalkTs=0;ptr._bothWalkSince=0;
+    ptr._fyDev=0;ptr._fyHold=0;ptr._fySince=0;ptr._fySide=0;
+    ptr._fyCorrSince=0;ptr._fyRelSince=0;ptr._fastGreenUntil=0;
+    ptr._alignSince=0;ptr._phDevMax=null;ptr._phDevMaxTs=0;ptr._phTurned=0;
+    ptr._nearAlignSince=0;ptr._dev19Since=0;ptr._devSm=null;
+    ptr._travelDevRaw=null;ptr._travelLarge=false;ptr._ts=0}
+  try{if(GN&&GN.requestAzimuth)GN.requestAzimuth()}catch(_){}
+}
+/* 1.320: a plain pack downloaded around a saved place's copied
+   coordinate (centre within 2 m of the place — the copy carries
+   6 decimals) arms THAT place on completion, exactly as tapping it
+   arms it, without yanking him off the pack card: when he scrolls
+   up to the map or taps the place, arrow and dashed line already
+   aim at the place he just downloaded for, with fresh guidance
+   state — never at whatever target was armed before the download. */
+function armPlaceAfterPack(job){
+  if(!job||job.kind!=='pack'||!isFinite(job.lat)||!isFinite(job.lng))return false;
+  const pl=state.places||[];
+  const pi=pl.findIndex(p=>hav(p.lat,p.lng,job.lat,job.lng)<=2);
+  if(pi<0)return false;
+  const p=pl[pi];
+  navTarget={lat:p.lat,lng:p.lng};navKind='place';
+  const sel=$('arrowTarget');if(sel)sel.value='p'+pi;
+  startedOver=false;
+  if(!journeyPin||journeyPin.lat!==p.lat||journeyPin.lng!==p.lng)journeyPin=null;
+  try{focusPlaceAt(p.lat,p.lng)}catch(_){}
+  freshGuidanceState();
+  try{renderArrow();renderHomeArrow()}catch(_){}
+  try{locCadence()}catch(_){}
+  return true;
+}
 function openMapAt(lat,lng,kind){
   /* 1.250 (Hilal's field report): after hiding the pin from the map,
      returning to it showed only the yellow target ring, no pin. Some
@@ -2116,10 +2176,7 @@ function openMapAt(lat,lng,kind){
     }
     startedOver=false;
     try{renderArrow();renderHomeArrow()}catch(_){}
-    ptrKey='';smHeading=null;calmBeyondSince=0;calmBeyondDir=0;bearingAnimN=0;
-    applyHeadingUp._tbSm=null;applyHeadingUp._tbKey='';applyHeadingUp._ts=0;
-    headAnchor=null;gameAnchor=null;gatedHeading=null;
-    headStableVal=null;gameStableVal=null;
+    freshGuidanceState(); /* 1.320: complete fresh state, all positions */
   }
   if(!journeyPin||journeyPin.lat!==lat||journeyPin.lng!==lng)journeyPin=null;
   /* 1.160: open a LINE SESSION for the along-track counter — the origin is
@@ -4300,6 +4357,7 @@ window.__onPackDone=r=>{
     packResume.done=Math.max(packResume.done||0,r.tiles||0);
     persistPackResume(true);
   }
+  const doneJob=packCurrentJob;
   packCurrentJob=null;packResumeFloor=0;
   if(r.discarded){
     PT.textContent=packJobRefresh?L('أُلغي التحديث وحُذفت بلاطات هذه الجلسة.','Update cancelled — this session’s tiles were deleted.'):L('أُلغي التنزيل وحُذفت بلاطات هذه الجلسة.','Download cancelled — this session’s tiles were deleted.');
@@ -4325,6 +4383,12 @@ window.__onPackDone=r=>{
     }
     PB.style.width='100%';partialTiles=0;
     refreshMapStyle(true); /* 1.312: re-ask every tile, cached voids die */
+    /* 1.320: direction re-earns fresh after the download in every
+       position; a pack centred on a saved place's copied coordinate
+       arms that place (see armPlaceAfterPack). */
+    if(!(plainDone&&armPlaceAfterPack(doneJob)))freshGuidanceState();
+    try{updateNav()}catch(_){}
+    try{renderMapUser()}catch(_){}
   }else if(r.cancelled){
     PT.textContent=packJobRefresh?L('أُوقف التحديث — ما جُلب حُدّث، والباقي بقي بنسخته السابقة صالحًا.','Update stopped — what was fetched is updated; the rest kept its previous version, still valid.'):L('أُوقف التنزيل — ما نزل يبقى محفوظًا ويُستكمل لاحقًا.','Download stopped — what arrived stays saved and can be completed later.');
   }else{
