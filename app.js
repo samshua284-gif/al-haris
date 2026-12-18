@@ -48,7 +48,7 @@ const AR2EN={
 'تفاصيل جودة الحزم':'Pack quality details',
 'حزمة ٢٥ كم: جودة عالية جدًا في كامل نطاقها، وحجمها نحو ٥٤–٥٩ ميغا.':'The 25 km pack: very high quality across its whole range, about 54–59 MB.',
 'حزمة ٥٠ كم: جودة عالية حتى ٥٠ كم، وحجمها نحو ١٦٩–١٨٣ ميغا.':'The 50 km pack: high quality to 50 km, about 169–183 MB.',
-'حزمة ٥٠٠ كم: جودة عالية حتى ٥٠ كم، ومتوسطة حتى ٣٠٠ كم، وعامة حتى ٥٠٠ كم، وحجمها نحو ٧٤٥–٨٠٩ ميغا.':'The 500 km pack: high quality to 50 km, medium to 300 km, general to 500 km, about 745–809 MB.',
+'حزمة ٥٠٠ كم: جودة عالية حتى ٥٠ كم، ومتوسطة حتى ٣٠٠ كم، وعامة حتى ٥٠٠ كم، وحجمها نحو ١٩٠–٢٥٩ ميغا.':'The 500 km pack: high quality to 50 km, medium to 300 km, general to 500 km, about 190–259 MB.',
 'نزّل الحزمة (طرق متجهية + أقمار — أسماء الأماكن بلغة التطبيق)':'Download the pack (vector roads + satellite — place names in the app language)',
 'إيقاف التنزيل (يبقى ما نزل)':'Stop download (keep what arrived)','إلغاء التنزيل (حذف ما نزل)':'Cancel download (delete what arrived)',
 'حزمي المنزّلة':'My downloaded packs','اضغط الحزمة لمعاينة موقعها على الخريطة — معاينة فقط، لا يتغيّر موقعك ولا هدفك.':'Tap a pack to preview its place on the map — preview only; your location and target do not change.','إيقاف التحديث':'Stop update',
@@ -96,7 +96,7 @@ function applyStaticLang(){
    1.143, so the exact-match walker missed it at every version bump and
    the footer never translated. The walker skips #appFooter (above) and
    footerPaint owns its text in both languages. */
-const APP_VERSION='1.314';
+const APP_VERSION='1.315';
 function footerPaint(){const f=$('appFooter');if(f)f.textContent=L('الحارس ','The Guardian ')+APP_VERSION+L(' — مشروع مجاني لكل إنسان، في كل بلد.',' — a free project for every human, in every country.')}
 function localizeStyle(st){
   if(uiLang!=='en'||!st)return st;
