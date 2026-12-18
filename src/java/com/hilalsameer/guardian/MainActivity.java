@@ -67,6 +67,12 @@ public class MainActivity extends Activity {
        the page; a page reload in this same activity counts as open. */
     private boolean pinTaskWasOpen = true;
     private boolean pinTaskStateConsumed = false;
+    /* 1.337: set once this process has created MainActivity. A later
+       creation in the SAME process (return from the home screen while
+       the task stayed in the active apps, activity recreation) keeps
+       the pin; after removal from the active apps the process is gone
+       or the record below was closed by the removal itself. */
+    private static boolean pinProcessSeen = false;
     private LocationManager lm;
     private Ringtone alarm;
     private boolean alarmOn = false;
@@ -128,9 +134,29 @@ public class MainActivity extends Activity {
         // it is always running to receive the removal; closing to the
         // home screen, locking, process death and relaunch never
         // close the record.
-        pinTaskWasOpen = G.pinTaskOpen(this);
+        // 1.337 (Hilal's video: Close-all from the active apps, then
+        // the pin and its guidance STILL stood — the وضع was reversed):
+        // onTaskRemoved alone did not record that removal on his phone
+        // (service not running / Close-all kills without the callback),
+        // so event-alone could keep but never hide. Now every removal
+        // path closes the record — WatchService.onTaskRemoved AND
+        // MainActivity.onDestroy with isFinishing (below) — and a fresh
+        // creation keeps the pin only on positive proof the task stayed
+        // active: same process, saved bundle, not task root, or the
+        // same recorded task id. Closing to the home screen gives that
+        // proof (same process/task, guidance re-armed in the page);
+        // removal from the active apps gives none of it (record closed,
+        // new task, null bundle, new process), so the pin and its
+        // guidance hide in saved/return/journey alike.
+        int pinTid = getTaskId();
+        int pinPrevTid = G.pinTaskId(this);
+        boolean pinSameProcess = pinProcessSeen;
+        pinProcessSeen = true;
+        pinTaskWasOpen = G.pinTaskOpen(this)
+            && (pinSameProcess || b != null || !isTaskRoot()
+                || (pinPrevTid > 0 && pinTid == pinPrevTid));
         G.setPinTaskOpen(this, true);
-        G.setPinTaskId(this, getTaskId());
+        G.setPinTaskId(this, pinTid);
         // 1.282 (Hilal: black screen unchanged at open): the manifest
         // theme GuardianTheme carries a navy window/splash background.
         // The old code reverted to the stock Material theme here —
@@ -412,6 +438,18 @@ public class MainActivity extends Activity {
         G.setUiAlive(this, false);
         try { if (smgr != null) smgr.unregisterListener(azListener); } catch (Exception ignored) {}
         try { lm.removeUpdates(uiLoc); } catch (Exception ignored) {}
+    }
+
+    /* 1.337: second removal recorder. Swiping/Close-all from the
+       active apps finishes this activity (isFinishing) even when
+       WatchService is not running to receive onTaskRemoved — Hilal's
+       video case. Closing to the home screen, locking, background
+       process death and configuration recreation do NOT finish it,
+       so they never close the record and the pin stands. commit()
+       inside setPinTaskOpen puts it on disk before any kill. */
+    @Override protected void onDestroy() {
+        if (isFinishing()) G.setPinTaskOpen(this, false);
+        super.onDestroy();
     }
 
     /* 1.168: smart location cadence — fast (1 s / 1 m) while the map is

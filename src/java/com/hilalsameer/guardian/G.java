@@ -93,8 +93,11 @@ public class G {
     /* 1.332 (Hilal's order): a visible pin must survive closing the
        app to the background while its task remains in Recents, and
        disappear only after the task itself is removed from Recents.
-       MainActivity records the task open at creation; the ONLY writer
-       of false is WatchService.onTaskRemoved. Default true is the
+       MainActivity records the task open at creation; false is written
+       only by a removal from Recents — WatchService.onTaskRemoved, and
+       since 1.337 also MainActivity.onDestroy when isFinishing (Close-
+       all on Hilal's phone recorded neither through the service alone).
+       Default true is the
        event-based reading: no recorded Recents removal, no hiding —
        including the first 1.332 open over a task left active by the
        previous version. commit() both ways so a swipe-kill cannot
