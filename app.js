@@ -96,7 +96,7 @@ function applyStaticLang(){
    1.143, so the exact-match walker missed it at every version bump and
    the footer never translated. The walker skips #appFooter (above) and
    footerPaint owns its text in both languages. */
-const APP_VERSION='1.318';
+const APP_VERSION='1.319';
 function footerPaint(){const f=$('appFooter');if(f)f.textContent=L('الحارس ','The Guardian ')+APP_VERSION+L(' — مشروع مجاني لكل إنسان، في كل بلد.',' — a free project for every human, in every country.')}
 function localizeStyle(st){
   if(uiLang!=='en'||!st)return st;
@@ -298,11 +298,17 @@ function fmtCoordsDisp(lat,lng){return '\u2066'+fmtCoords(lat,lng)+'\u2069'}
    once here: a single pill that shows, then fades. The element is
    created at call time, so nothing new sits in index.html. */
 let _toastTimer=null;
-function toast(msg,ms){
+function toast(msg,ms,variant){
   let t=$('toast');
-  if(!t){t=document.createElement('div');t.id='toast';
-    t.style.cssText='position:fixed;left:50%;bottom:86px;transform:translateX(-50%);background:rgba(10,15,26,.96);color:#f2e9d8;border:1px solid rgba(232,184,75,.45);border-radius:999px;padding:9px 18px;font-size:14px;z-index:999;max-width:88vw;text-align:center;opacity:0;transition:opacity .25s ease;pointer-events:none';
-    document.body.appendChild(t)}
+  if(!t){t=document.createElement('div');t.id='toast';document.body.appendChild(t)}
+  /* 1.319 (Hilal's order): the saved-places notice alone keeps the
+     same frame, but in transparent white with yellow text inside;
+     every other toast resets to the previous dark frame. */
+  t.style.cssText='position:fixed;left:50%;bottom:86px;transform:translateX(-50%);'
+    +(variant==='savedPlace'
+      ?'background:rgba(255,255,255,.18);color:#ffd400;border:1px solid rgba(255,255,255,.65);'
+      :'background:rgba(10,15,26,.96);color:#f2e9d8;border:1px solid rgba(232,184,75,.45);')
+    +'border-radius:999px;padding:9px 18px;font-size:14px;z-index:999;max-width:88vw;text-align:center;opacity:0;transition:opacity .25s ease;pointer-events:none';
   t.textContent=msg;t.style.opacity='1';
   if(_toastTimer)clearTimeout(_toastTimer);
   /* 1.317: ms is the FULL visible life including the .25 s fade, so a
@@ -331,9 +337,13 @@ function placePackCovered(p){
   return _packsCache.some(pk=>pk&&isFinite(pk.lat)&&isFinite(pk.lng)&&isFinite(pk.radiusKm)
     &&hav(p.lat,p.lng,pk.lat,pk.lng)<=pk.radiusKm*1000);
 }
-function openPlaceOrNotice(p){
+function openPlaceOrNotice(p,fromSavedPlaces){
   if(placePackCovered(p)){unhidePlace(p);openMapAt(p.lat,p.lng);return true}
-  toast(L('نزّل حزمة هذا المكان','Download this place’s pack'),2000);
+  /* 1.319: saved places alone say «انسخ الإحداثية ونزّل الحزمة» in
+     the transparent-white/yellow frame; the return list keeps the
+     previous «نزّل حزمة هذا المكان» notice exactly as it was. */
+  if(fromSavedPlaces)toast(L('انسخ الإحداثية ونزّل الحزمة','Copy the coordinate and download the pack'),2000,'savedPlace');
+  else toast(L('نزّل حزمة هذا المكان','Download this place’s pack'),2000);
   return false;
 }
 
@@ -348,7 +358,7 @@ function renderHome(){
   if(hp&&!placeEditOpen){
     if(!pl.length)hp.innerHTML='<p class="dim">'+L('لا أماكن بعد — ثبّت أماكنك من تبويب «الأماكن» فتظهر هنا.','No places yet — pin your places from the Places tab and they will appear here.')+'</p>';
     else{hp.innerHTML='';pl.forEach((p,i)=>{const d=document.createElement('div');d.className='placeRow'+((placesHidden&&i<pl.length-2)?' hidden':'');const dist=myLoc?fmtDist(hav(myLoc.lat,myLoc.lng,p.lat,p.lng)):'';d.innerHTML='<span>📍 <b>'+p.name+'</b> <span class="dim">'+dist+'</span><br><span class="dim">'+placeSavedLabel(p)+'</span></span>';
-    d.onclick=e=>{if(e.target.tagName==='BUTTON'||e.target.tagName==='INPUT')return;openPlaceOrNotice(p)}; // 1.317: deleted-pack place => «نزّل حزمة هذا المكان» notice
+    d.onclick=e=>{if(e.target.tagName==='BUTTON'||e.target.tagName==='INPUT')return;openPlaceOrNotice(p,true)}; // 1.319: saved places => «انسخ الإحداثية ونزّل الحزمة», transparent-white frame, yellow text
     /* 1.189 (Hilal): Saved Places on the Home page is the one home of
        renaming and deletion — every place is managed here, the newest
        pin included. The map itself can only hide (see renderMapPlaces). */
