@@ -164,6 +164,14 @@ public class MainActivity extends Activity {
         // isFinishing can no longer be a home-screen close in
         // disguise. Only removal from the active apps closes the
         // record; every other return keeps pin + guidance.
+        // 1.339 (Hilal: «تعبت والله عدنا الى العملية العكسية», then
+        // his own diagnosis «ربما السبب في إخفاء الدبوس يدويًا من
+        // زر الإخفاء»): two home-close leaks remained. (a) Predictive
+        // back finished the activity without onBackPressed (see
+        // registerBackCallback). (b) The map popup's manual
+        // «إخفاء من الخريطة» button cleared the armed pin session,
+        // so no return could restore pin + guidance. Both closed;
+        // the proven removal recorders are untouched.
         pinTaskWasOpen = G.pinTaskOpen(this);
         G.setPinTaskOpen(this, true);
         G.setPinTaskId(this, getTaskId());
@@ -312,6 +320,7 @@ public class MainActivity extends Activity {
         });
         web.addJavascriptInterface(new Bridge(), "GN");
         setContentView(web);
+        registerBackCallback(); // 1.339: predictive Back = home-screen close, never a finish
         web.loadUrl("https://app.local/index.html");
         requestPerms(); // 1.288: after load starts, not before the WebView exists
         // 1.204: the direct-send verdict receiver (see directPress below).
@@ -457,9 +466,28 @@ public class MainActivity extends Activity {
        finished MainActivity, onDestroy saw isFinishing, and the
        1.337 removal recorder read a home-screen close as a removal
        from the active apps. Removal itself still finishes the
-       activity, so the recorder below keeps hiding the pin then. */
+       activity, so the recorder below keeps hiding the pin then.
+       1.339: onBackPressed alone was not enough on Hilal's phone —
+       with predictive back (targetSdk 34, current Samsung Android)
+       the system handles Back itself and finishes the root
+       activity WITHOUT calling onBackPressed, so his home-screen
+       close still read as a removal and the pin + guidance fell,
+       while hiding after Recents removal kept succeeding. The
+       platform callback below is the path predictive back actually
+       delivers; registering it makes Back move the task to the
+       back on every Android version, and onBackPressed remains
+       the pre-33 / legacy path. Neither finishes anything. */
     @Override public void onBackPressed() {
         moveTaskToBack(true);
+    }
+
+    private void registerBackCallback() {
+        if (Build.VERSION.SDK_INT < 33) return;
+        try {
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT,
+                () -> moveTaskToBack(true));
+        } catch (Exception ignored) {}
     }
 
     /* 1.337: second removal recorder. Swiping/Close-all from the

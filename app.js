@@ -98,7 +98,7 @@ function applyStaticLang(){
    1.143, so the exact-match walker missed it at every version bump and
    the footer never translated. The walker skips #appFooter (above) and
    footerPaint owns its text in both languages. */
-const APP_VERSION='1.338';
+const APP_VERSION='1.339';
 function footerPaint(){const f=$('appFooter');if(f)f.textContent=L('الحارس ','The Guardian ')+APP_VERSION+L(' — مشروع مجاني لكل إنسان، في كل بلد.',' — a free project for every human, in every country.')}
 function localizeStyle(st){
   if(uiLang!=='en'||!st)return st;
@@ -2729,7 +2729,17 @@ function renderMapPlaces(){
       const arr=(state.places||[]).slice();
       let idx=arr.findIndex(q=>q.name===p.name&&q.lat===p.lat&&q.lng===p.lng);
       if(idx<0)idx=arr.indexOf(p);
-      if(idx>=0)arr[idx]={...p,hidden:true};clearPinSessionIf(p.lat,p.lng); // 1.333: manual hide ends the session
+      if(idx>=0)arr[idx]={...p,hidden:true};
+      /* 1.339 (Hilal's own diagnosis: «ربما السبب في إخفاء الدبوس
+         يدويًا من زر الإخفاء»): manual hide used to CLEAR the armed
+         pin session (1.333), so a pin hidden by this button could
+         never come back with its guidance after closing to the home
+         screen — the keep test failed in every mode while hiding
+         after Recents removal kept succeeding. Manual hide now
+         hides the pin for this sitting only; the session stands, so
+         returning while the task is still active restores pin +
+         guidance (restorePendingPinSession un-hides it), and only
+         removal from the active apps hides both for good. */
       GN&&GN.savePlaces(JSON.stringify(arr));state.places=arr;
       try{pop.remove()}catch(_){}
       try{renderMapPlaces()}catch(_){}
