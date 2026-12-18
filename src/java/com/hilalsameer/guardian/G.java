@@ -90,6 +90,19 @@ public class G {
        can race it. Default ON: only an explicit stop stills it. */
     public static boolean motionOn(Context c) { return p(c).getBoolean("motion_on", true); }
     public static void setMotionOn(Context c, boolean on) { p(c).edit().putBoolean("motion_on", on).commit(); }
+    /* 1.332 (Hilal's order): a visible pin must survive closing the
+       app to the background while its task remains in Recents, and
+       disappear only after the task itself is removed from Recents.
+       MainActivity records the task open at creation; the ONLY writer
+       of false is WatchService.onTaskRemoved. Default true is the
+       event-based reading: no recorded Recents removal, no hiding —
+       including the first 1.332 open over a task left active by the
+       previous version. commit() both ways so a swipe-kill cannot
+       race the record. */
+    public static boolean pinTaskOpen(Context c) { return p(c).getBoolean("pin_task_open", true); }
+    public static void setPinTaskOpen(Context c, boolean open) {
+        p(c).edit().putBoolean("pin_task_open", open).commit();
+    }
     public static boolean delivered(Context c) { return p(c).getBoolean("delivered", false); }
     public static boolean safePending(Context c) { return p(c).getBoolean("safe_pending", false); }
 

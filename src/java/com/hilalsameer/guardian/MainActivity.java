@@ -61,6 +61,12 @@ public class MainActivity extends Activity {
     }
 
     private WebView web;
+    /* 1.332: whether the pin task was already open when this activity
+       was created (background/Recents return or recreation), captured
+       before this creation records it open again. Consumed once by
+       the page; a page reload in this same activity counts as open. */
+    private boolean pinTaskWasOpen = true;
+    private boolean pinTaskStateConsumed = false;
     private LocationManager lm;
     private Ringtone alarm;
     private boolean alarmOn = false;
@@ -86,6 +92,11 @@ public class MainActivity extends Activity {
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
+        // 1.332: capture the previous task state before marking this
+        // task open. False means WatchService saw the task removed
+        // from Recents; true means it stayed active in the background.
+        pinTaskWasOpen = G.pinTaskOpen(this);
+        G.setPinTaskOpen(this, true);
         // 1.282 (Hilal: black screen unchanged at open): the manifest
         // theme GuardianTheme carries a navy window/splash background.
         // The old code reverted to the stock Material theme here —
@@ -646,6 +657,14 @@ public class MainActivity extends Activity {
         /* 1.284: the caravan motion toggle, persisted natively. */
         @JavascriptInterface public void setMotionOn(boolean on) { G.setMotionOn(MainActivity.this, on); }
         @JavascriptInterface public boolean getMotionOn() { return G.motionOn(MainActivity.this); }
+        /* 1.332: one answer per activity for hidePinsOnStartup. A
+           reload of the page inside this activity is still the same
+           active task, so after the first answer it reports open. */
+        @JavascriptInterface public boolean consumePinTaskWasOpen() {
+            boolean wasOpen = pinTaskStateConsumed || pinTaskWasOpen;
+            pinTaskStateConsumed = true;
+            return wasOpen;
+        }
         /* 1.138: the UI language, shared with the WatchService so its
            persistent notification speaks the same language. */
         @JavascriptInterface public void setUiLang(String l) {

@@ -448,6 +448,11 @@ public class WatchService extends Service {
        the alarm when it (re)starts, and the UI cancels it on resume, so
        the two never run as parallel chains. */
     @Override public void onTaskRemoved(Intent rootIntent) {
+        // 1.332: this swipe-away is the only event that closes the
+        // pin task; backgrounding/Home/lock never reach here. Record
+        // it synchronously before any stopSelf below, so the next
+        // open hides the pin even if the process is killed at once.
+        G.setPinTaskOpen(this, false);
         if (G.salawatOn(this)) G.scheduleSalawatAlarm(this);
         if (!G.armed(this) && !G.safePending(this) && !G.discoveryOn(this)) {
             stopForeground(true);

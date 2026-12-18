@@ -4,7 +4,7 @@ const GN=window.GN||null;
 let ART=window.ART||null; // 1.280: loaded after first paint (see loadArtSoon)
 const J=(s,d)=>{try{return JSON.parse(s)}catch(e){return d}};
 let state={},sig={},myLoc=null,heading=null,beaconOn=false,setupFilled=false;
-let startupPinsHidden=false; // 1.278: hide saved pins once per fresh open
+let startupPinsHidden=false; // 1.332: decide pin visibility once per page load
 
 /* ---------- i18n (1.138, Hilal's order): Arabic + English ----------
    uiLang persists on the phone; L(ar,en) picks per call site; static
@@ -97,7 +97,7 @@ function applyStaticLang(){
    1.143, so the exact-match walker missed it at every version bump and
    the footer never translated. The walker skips #appFooter (above) and
    footerPaint owns its text in both languages. */
-const APP_VERSION='1.331';
+const APP_VERSION='1.332';
 function footerPaint(){const f=$('appFooter');if(f)f.textContent=L('الحارس ','The Guardian ')+APP_VERSION+L(' — مشروع مجاني لكل إنسان، في كل بلد.',' — a free project for every human, in every country.')}
 function localizeStyle(st){
   if(uiLang!=='en'||!st)return st;
@@ -952,7 +952,7 @@ function renderFlickers(){
 function refresh(){
   if(GN){
     sig=J(GN.getSignal(),{});state=J(GN.getState(),{});
-    hidePinsOnStartup(); // 1.278: a pin left visible at close stays hidden on reopen
+    hidePinsOnStartup(); // 1.332: hide only after the task was removed from Recents
     const loc=J(GN.getLocation(),{});if(loc.lat)myLoc=loc;
     if(!setupFilled&&(state.name!==undefined||state.template!==undefined)){fillSetup();setupFilled=true}
     try{relocalizePlaceNames()}catch(e){}
@@ -2567,14 +2567,20 @@ function hideAllPlacePins(){
   try{renderMapPlaces()}catch(_){}
   return true;
 }
-/* 1.278 (Hilal's order): closing the app while heading to a pin and
-   reopening left that pin standing on the map. On the first state
-   load of a fresh open, hide every saved pin once (places stay
-   saved; heading back to any of them shows it via focusPlaceAt).
-   Later refreshes must not re-hide a pin he has since headed to. */
+/* 1.278 hid every saved pin on each fresh page load. 1.332 (Hilal's
+   order) narrows that: backgrounding the app, returning from Recents,
+   an activity recreation, or a page reload must keep the pin standing
+   while the task is still active. Native code records the task as
+   open when MainActivity is created and closes that record only in
+   WatchService.onTaskRemoved (swipe-away from Recents). The bridge
+   answer is consumed once per activity, so a later page reload in
+   the same activity also keeps a pin he has since headed to. Only a
+   recorded Recents removal hides the pins (places stay saved;
+   heading back to any of them shows it via focusPlaceAt). */
 function hidePinsOnStartup(){
   if(startupPinsHidden||!Array.isArray(state.places))return false;
   startupPinsHidden=true;
+  if(GN&&GN.consumePinTaskWasOpen&&GN.consumePinTaskWasOpen())return false;
   return hideAllPlacePins();
 }
 /* 1.251 (Hilal's order): hiding the pin hides the yellow target ring
