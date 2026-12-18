@@ -96,7 +96,7 @@ function applyStaticLang(){
    1.143, so the exact-match walker missed it at every version bump and
    the footer never translated. The walker skips #appFooter (above) and
    footerPaint owns its text in both languages. */
-const APP_VERSION='1.316';
+const APP_VERSION='1.317';
 function footerPaint(){const f=$('appFooter');if(f)f.textContent=L('الحارس ','The Guardian ')+APP_VERSION+L(' — مشروع مجاني لكل إنسان، في كل بلد.',' — a free project for every human, in every country.')}
 function localizeStyle(st){
   if(uiLang!=='en'||!st)return st;
@@ -298,14 +298,43 @@ function fmtCoordsDisp(lat,lng){return '\u2066'+fmtCoords(lat,lng)+'\u2069'}
    once here: a single pill that shows, then fades. The element is
    created at call time, so nothing new sits in index.html. */
 let _toastTimer=null;
-function toast(msg){
+function toast(msg,ms){
   let t=$('toast');
   if(!t){t=document.createElement('div');t.id='toast';
     t.style.cssText='position:fixed;left:50%;bottom:86px;transform:translateX(-50%);background:rgba(10,15,26,.96);color:#f2e9d8;border:1px solid rgba(232,184,75,.45);border-radius:999px;padding:9px 18px;font-size:14px;z-index:999;max-width:88vw;text-align:center;opacity:0;transition:opacity .25s ease;pointer-events:none';
     document.body.appendChild(t)}
   t.textContent=msg;t.style.opacity='1';
   if(_toastTimer)clearTimeout(_toastTimer);
-  _toastTimer=setTimeout(()=>{t.style.opacity='0'},2200);
+  /* 1.317: ms is the FULL visible life including the .25 s fade, so a
+     2000 ms notice has fully disappeared within two seconds. */
+  _toastTimer=setTimeout(()=>{t.style.opacity='0'},ms?Math.max(0,ms-250):2200);
+}
+
+/* 1.317 (Hilal's order): deleting a pack must never delete a saved
+   place that belongs to it, nor remove it from «العودة إلى مكان
+   مثبّت» — the place stays in both lists until this place's pack is
+   downloaded again. Pressing such a place in either list (saved
+   places, return to a pinned place) shows the notice «نزّل حزمة هذا
+   المكان», gone within two seconds, instead of opening a map with
+   no tiles for it. A place counts as covered when ANY downloaded
+   pack reaches it (centre within its radius), so a 500 km pack
+   still covers the place after a 25 km pack is deleted. Pack
+   deletion itself never touches places (1.316 identity deletion
+   removes only the pack record and its own tiles). */
+let _packsCache=null;
+function placePackCovered(p){
+  if(!p||!isFinite(p.lat)||!isFinite(p.lng))return true;
+  if(_packsCache==null){
+    if(!GN||!GN.listPacks)return true; // no native bridge: never block
+    try{_packsCache=JSON.parse(GN.listPacks()).packs||[]}catch(e){return true}
+  }
+  return _packsCache.some(pk=>pk&&isFinite(pk.lat)&&isFinite(pk.lng)&&isFinite(pk.radiusKm)
+    &&hav(p.lat,p.lng,pk.lat,pk.lng)<=pk.radiusKm*1000);
+}
+function openPlaceOrNotice(p){
+  if(placePackCovered(p)){unhidePlace(p);openMapAt(p.lat,p.lng);return true}
+  toast(L('نزّل حزمة هذا المكان','Download this place’s pack'),2000);
+  return false;
 }
 
 /* ---------- places & arrow ---------- */
@@ -319,7 +348,7 @@ function renderHome(){
   if(hp&&!placeEditOpen){
     if(!pl.length)hp.innerHTML='<p class="dim">'+L('لا أماكن بعد — ثبّت أماكنك من تبويب «الأماكن» فتظهر هنا.','No places yet — pin your places from the Places tab and they will appear here.')+'</p>';
     else{hp.innerHTML='';pl.forEach((p,i)=>{const d=document.createElement('div');d.className='placeRow'+((placesHidden&&i<pl.length-2)?' hidden':'');const dist=myLoc?fmtDist(hav(myLoc.lat,myLoc.lng,p.lat,p.lng)):'';d.innerHTML='<span>📍 <b>'+p.name+'</b> <span class="dim">'+dist+'</span><br><span class="dim">'+placeSavedLabel(p)+'</span></span>';
-    d.onclick=e=>{if(e.target.tagName==='BUTTON'||e.target.tagName==='INPUT')return;unhidePlace(p);openMapAt(p.lat,p.lng)};
+    d.onclick=e=>{if(e.target.tagName==='BUTTON'||e.target.tagName==='INPUT')return;openPlaceOrNotice(p)}; // 1.317: deleted-pack place => «نزّل حزمة هذا المكان» notice
     /* 1.189 (Hilal): Saved Places on the Home page is the one home of
        renaming and deletion — every place is managed here, the newest
        pin included. The map itself can only hide (see renderMapPlaces). */
@@ -442,7 +471,7 @@ function renderReturnLists(){
       d.innerHTML='<span>'+label+' <span class="dim">'+dist+'</span></span>';
       d.onclick=()=>{if(sel)sel.value=val;startedOver=false;renderArrow();renderHomeArrow();
         if(val==='w'){const t=arrowTargetObj();if(t)openMapAt(t.lat,t.lng,'w');else openMap()}
-        else{const p=pl[+val.slice(1)];if(p){unhidePlace(p);openMapAt(p.lat,p.lng)}}
+        else{const p=pl[+val.slice(1)];if(p)openPlaceOrNotice(p)} // 1.317: same notice in «العودة إلى مكان مثبّت»
         renderReturnLists()};
       box.appendChild(d);
     };
@@ -3963,6 +3992,7 @@ function previewPack(pk){
 function renderPacks(){
   if(!GN||!GN.listPacks)return;
   let data={};try{data=JSON.parse(GN.listPacks())}catch(e){}
+  _packsCache=data.packs||[]; // 1.317: coverage cache for openPlaceOrNotice — refreshed on every pack render (download/delete/clear)
   const list=$('packsList');list.innerHTML='';
   (data.packs||[]).forEach((pk,i)=>{
     const row=document.createElement('div');row.className='row spread';
