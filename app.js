@@ -96,7 +96,7 @@ function applyStaticLang(){
    1.143, so the exact-match walker missed it at every version bump and
    the footer never translated. The walker skips #appFooter (above) and
    footerPaint owns its text in both languages. */
-const APP_VERSION='1.312';
+const APP_VERSION='1.313';
 function footerPaint(){const f=$('appFooter');if(f)f.textContent=L('الحارس ','The Guardian ')+APP_VERSION+L(' — مشروع مجاني لكل إنسان، في كل بلد.',' — a free project for every human, in every country.')}
 function localizeStyle(st){
   if(uiLang!=='en'||!st)return st;
@@ -3719,7 +3719,7 @@ function packStructuralBase(name){
   // lost its fixed name and its «تسمية» button (copy took its place).
   // It IS a «موقعي الحالي» pack: structural, renameable, label added only.
   if(/^آخر موقع معروف/.test(n)||/^Last known location/.test(n))return 'موقعي الحالي';
-  return (n==='موقعي الحالي'||n==='My current location'||n==='مركز الخريطة'||n==='Map centre')?n:'';
+  return (n==='موقعي الحالي'||n==='My current location'||n==='مساحة محددة على الخريطة'||n==='Selected area on the map'||n==='مركز الخريطة'||n==='Map centre')?n:''; // 1.313: renamed by Hilal; old stored pack names still recognised
 }
 function packRenameable(pk){return !!packStructuralBase(pk&&pk.name)}
 function packCustomKey(pk){return (pk.name||'')+'|'+Number(pk.lat).toFixed(5)+','+Number(pk.lng).toFixed(5)+'|'+(pk.radiusKm||'')}
@@ -3729,7 +3729,7 @@ function packCustomName(pk){
   const c=packCustomNames()[packCustomKey(pk)]||'';
   // 1.237: a stored label equal to the structural name itself (saved
   // from the old prefilled rename box) is no addition at all.
-  return (c==='موقعي الحالي'||c==='My current location'||c==='مركز الخريطة'||c==='Map centre')?'':c;
+  return (c==='موقعي الحالي'||c==='My current location'||c==='مساحة محددة على الخريطة'||c==='Selected area on the map'||c==='مركز الخريطة'||c==='Map centre')?'':c;
 }
 function setPackCustomName(pk,name){
   const all=packCustomNames();const k=packCustomKey(pk);
@@ -3747,7 +3747,7 @@ function packDisplayName(pk){
   if(cm){coordsSuffix=' ('+((pk&&isFinite(pk.lat)&&isFinite(pk.lng))?fmtCoordsDisp(pk.lat,pk.lng):'\u2066'+cm[1]+', '+cm[2]+'\u2069')+')';name=name.slice(0,cm.index)}
   let base;
   if(name==='موقعي الحالي'||name==='My current location')base=L('موقعي الحالي','My current location');
-  else if(name==='مركز الخريطة'||name==='Map centre')base=L('مركز الخريطة','Map centre');
+  else if(name==='مساحة محددة على الخريطة'||name==='Selected area on the map'||name==='مركز الخريطة'||name==='Map centre')base=L('مساحة محددة على الخريطة','Selected area on the map'); // 1.313: old packs display under the new name
   else if(/^إحداثيات\s/.test(name)||/^Coordinates\s/.test(name))base=L('إحداثيات ','Coordinates ')+name.replace(/^(?:إحداثيات|Coordinates)\s+/,'');
   else if(/^آخر موقع معروف/.test(name)||/^Last known location/.test(name))base=L('موقعي الحالي','My current location'); // 1.266: stored last-known pack shows its fixed name again
   else if(AUTO_PLACE_NAME_RE.test(name)||name==='مكاني'||name==='My place')base=L('مكاني','My place');
@@ -3821,7 +3821,7 @@ function packCenterCoords(){
   const v=$('packCenter').value;
   if(v==='coords'&&coordPlace)return{lat:coordPlace.lat,lng:coordPlace.lng,name:coordDisplayName()};
   if(v==='search'&&searchedPlace)return{lat:searchedPlace.lat,lng:searchedPlace.lng,name:searchedDisplayName()};
-  if(v==='center'&&mapObj){const c=mapObj.getCenter();return{lat:c.lat,lng:c.lng,name:L('مركز الخريطة','Map centre')}}
+  if(v==='center'&&mapObj){const c=mapObj.getCenter();return{lat:c.lat,lng:c.lng,name:L('مساحة محددة على الخريطة','Selected area on the map')}}
   if(v&&v[0]==='p'){const p=(state.places||[])[+v.slice(1)];if(p)return{lat:p.lat,lng:p.lng,name:p.name}}
   if(myLoc)return{lat:myLoc.lat,lng:myLoc.lng,name:L('موقعي الحالي','My current location'),
     // 1.266: the pack is stored under its fixed structural name even
@@ -3833,7 +3833,7 @@ function fillPackCenters(){
   const sel=$('packCenter');const cur=sel.value;
   sel.innerHTML='';
   const o1=document.createElement('option');o1.value='loc';o1.textContent=L('موقعي الحالي','My current location');sel.appendChild(o1);
-  const o2=document.createElement('option');o2.value='center';o2.textContent=L('مركز الخريطة الحالي','Current map centre');sel.appendChild(o2);
+  const o2=document.createElement('option');o2.value='center';o2.textContent=L('مساحة محددة على الخريطة','Selected area on the map');sel.appendChild(o2);
   if(searchedPlace){const o3=document.createElement('option');o3.value='search';o3.textContent='🔎 '+searchedDisplayName();sel.appendChild(o3);}
   if(coordPlace){const o4=document.createElement('option');o4.value='coords';o4.textContent='🧭 '+coordDisplayName();sel.appendChild(o4);}
   // 1.130: saved places no longer offered as pack centres (Hilal: the list would keep accumulating) — centres are current location or map centre only.
@@ -3897,7 +3897,7 @@ function refreshPackEstNow(){
   const c=packCenterCoords();
   if(!c){
     _packEstSeq++;_packEstPending=null;
-    $('packEst').textContent=L('لم يُحدَّد موقعك بعد — فعّل GPS وامنح التطبيق إذن الموقع وانتظر ثوانٍ حتى تظهر نقطتك، أو اختر «مركز الخريطة» وحرّك الخريطة إلى أي بقعة ونزّل حولها (يعمل بلا GPS تمامًا).','Your location is not fixed yet — turn on GPS, grant the app location permission and wait a few seconds for your dot, or choose Map centre, move the map to any spot and download around it (works with no GPS at all).');
+    $('packEst').textContent=L('لم يُحدَّد موقعك بعد — فعّل GPS وامنح التطبيق إذن الموقع وانتظر ثوانٍ حتى تظهر نقطتك، أو اختر «مساحة محددة على الخريطة» وحرّك الخريطة إلى أي بقعة ونزّل حولها (يعمل بلا GPS تمامًا).','Your location is not fixed yet — turn on GPS, grant the app location permission and wait a few seconds for your dot, or choose Selected area on the map, move the map to any spot and download around it (works with no GPS at all).');
     if(!packDownloading)$('btnDownloadPack').disabled=true;
     return;
   }
@@ -4508,7 +4508,7 @@ $('btnDownloadPack').onclick=()=>{
     return;
   }
   const c=packCenterCoords();
-  if(!c){alert(L('لا موقع معروف بعد: فعّل GPS وانتظر ثوانٍ، أو بدّل المركز إلى «مركز الخريطة».','No known location yet: turn on GPS and wait a few seconds, or switch the centre to Map centre.'));return}
+  if(!c){alert(L('لا موقع معروف بعد: فعّل GPS وانتظر ثوانٍ، أو بدّل إلى «مساحة محددة على الخريطة».','No known location yet: turn on GPS and wait a few seconds, or switch to Selected area on the map.'));return}
   const job={kind:'pack',name:c.name+' ('+packRadius+L(' كم',' km')+')',lat:c.lat,lng:c.lng,radius:packRadius};
   job.resumeState=packResumeSnapshot(job); // captured now, even if queued
   if(packDownloading){queuePack(job);return}
