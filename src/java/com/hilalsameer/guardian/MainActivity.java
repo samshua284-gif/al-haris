@@ -100,13 +100,26 @@ public class MainActivity extends Activity {
         // alone is not enough — onTaskRemoved only fires while
         // WatchService is running, so a swipe with the service stopped
         // left the record open and the pin standing in every mode.
-        // The activity's own saved state is the ground truth: a task
-        // kept in Recents (background, process kill, recreation)
-        // recreates this activity WITH its saved bundle; a task
-        // removed from Recents starts fresh with a null bundle.
-        // Both must agree the task stayed open to keep the pin.
-        pinTaskWasOpen = (b != null) && G.pinTaskOpen(this);
+        // A task removed from Recents starts fresh with a null bundle,
+        // so 1.334 also required the saved bundle.
+        // 1.335 (Hilal: hiding after removal from the active apps now
+        // succeeds in every mode, but KEEPING the pin and its guidance
+        // failed when he swiped the app closed to the home screen
+        // while its task stayed in the active apps): the null bundle
+        // alone is not proof of removal either — returning from the
+        // home screen can create a fresh instance over the still-
+        // active task (standard launchMode; now singleTask), and a
+        // background process kill can discard the saved bundle while
+        // the task record stays in Recents. Both still run in the
+        // SAME task: not the task root, or the same task id as last
+        // time. A removed task relaunches as a NEW task (new id,
+        // root, null bundle) and still hides the pin in every mode.
+        int pinTid = getTaskId();
+        int pinPrevTid = G.pinTaskId(this);
+        pinTaskWasOpen = G.pinTaskOpen(this)
+            && (b != null || !isTaskRoot() || (pinPrevTid > 0 && pinTid == pinPrevTid));
         G.setPinTaskOpen(this, true);
+        G.setPinTaskId(this, pinTid);
         // 1.282 (Hilal: black screen unchanged at open): the manifest
         // theme GuardianTheme carries a navy window/splash background.
         // The old code reverted to the stock Material theme here —

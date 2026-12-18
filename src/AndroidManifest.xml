@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.hilalsameer.guardian"
-    android:versionCode="335"
-    android:versionName="1.334">
+    android:versionCode="336"
+    android:versionName="1.335">
 
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="34" />
 
@@ -39,9 +39,19 @@
         android:hasFragileUserData="true"
         android:theme="@style/GuardianTheme">
 
+        <!-- 1.335 (Hilal: pin-keeping failed when he swiped the app
+             closed to the home screen while its task stayed in the
+             active apps): standard launchMode let a home-screen /
+             notification tap stack a FRESH MainActivity (null saved
+             bundle) over the still-active task, and 1.334 read that
+             null bundle as a Recents removal and hid the pin.
+             singleTask: one instance only — returning from the home
+             screen, Recents or a notification brings the standing
+             activity (and its pin) forward instead of recreating it. -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
+            android:launchMode="singleTask"
             android:configChanges="orientation|screenSize|keyboardHidden">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

@@ -103,6 +103,19 @@ public class G {
     public static void setPinTaskOpen(Context c, boolean open) {
         p(c).edit().putBoolean("pin_task_open", open).commit();
     }
+    /* 1.335: the task id MainActivity last ran in. A return into the
+       SAME task (still in the active apps — even if the process was
+       killed and the saved bundle discarded, or a fresh instance was
+       stacked over it) carries the same id; a task removed from the
+       active apps and relaunched is a NEW task with a new id. That
+       separates Hilal's two field cases where the null-bundle test
+       alone could not: swipe-closed to the home screen with the task
+       still active (keep the pin) vs removed from the active apps
+       (hide it, 1.334). commit() so a background kill cannot race it. */
+    public static int pinTaskId(Context c) { return p(c).getInt("pin_task_id", -1); }
+    public static void setPinTaskId(Context c, int id) {
+        p(c).edit().putInt("pin_task_id", id).commit();
+    }
     /* 1.333: the armed pin session (saved/return/journey mode + coords)
        lives natively with commit(): WebView localStorage flushes
        asynchronously and a background process kill could lose a just
