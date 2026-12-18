@@ -1325,17 +1325,22 @@ public class MainActivity extends Activity {
                         pk.put("mb", Math.round(bytes / 104857.6) / 10.0);
                         // Dedupe (1.42): an identical pack (same centre + radius) is
                         // refreshed, not appended as a duplicate row.
+                        // 1.314 (Hilal's order): a refreshed pack keeps its
+                        // original place in the list — replaced in position,
+                        // never moved to the end, even on a real update.
                         String key = name + "|" + radiusKm + "|"
                                 + Math.round(lat * 100) + "|" + Math.round(lng * 100);
                         JSONArray kept = new JSONArray();
+                        boolean placed = false;
                         for (int i = 0; i < packs.length(); i++) {
                             JSONObject e = packs.optJSONObject(i); if (e == null) continue;
                             String ek = e.optString("name") + "|" + e.optInt("radiusKm") + "|"
                                     + Math.round(e.optDouble("lat") * 100) + "|"
                                     + Math.round(e.optDouble("lng") * 100);
-                            if (!ek.equals(key)) kept.put(e);
+                            if (ek.equals(key)) { if (!placed) { kept.put(pk); placed = true; } }
+                            else kept.put(e);
                         }
-                        kept.put(pk);
+                        if (!placed) kept.put(pk);
                         sp.edit().putString("packs", kept.toString()).apply();
                         o.put("mb", Math.round(bytes / 104857.6) / 10.0);
                     }
@@ -1498,11 +1503,17 @@ public class MainActivity extends Activity {
                             + Math.round(lat * 100) + "|" + Math.round(lng * 100);
                     JSONArray kept = new JSONArray();
                     java.util.HashSet<String> myVec = vecTilePaths(lat, lng, radiusKm);
+                    /* 1.314 (Hilal's order): the updated pack keeps its
+                       original place in the list, replaced in position and
+                       never moved to the end, even when the update really
+                       fetched new tiles. */
+                    boolean placed = false;
                     for (int i = 0; i < packs.length(); i++) {
                         JSONObject e = packs.optJSONObject(i); if (e == null) continue;
                         String ek = e.optString("name") + "|" + e.optInt("radiusKm") + "|"
                                 + Math.round(e.optDouble("lat") * 100) + "|" + Math.round(e.optDouble("lng") * 100);
-                        if (!ek.equals(key)) {
+                        if (ek.equals(key)) { if (!placed) { kept.put(pk); placed = true; } }
+                        else {
                             /* 1.244: a pack whose vector tiles are a subset of
                                this just-verified pack shares those very tiles,
                                so its build baseline advances too — updating it
@@ -1513,7 +1524,7 @@ public class MainActivity extends Activity {
                             kept.put(e);
                         }
                     }
-                    kept.put(pk);
+                    if (!placed) kept.put(pk);
                     sp.edit().putString("packs", kept.toString()).apply();
                     o.put("mb", mb);
                 }
