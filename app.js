@@ -96,7 +96,7 @@ function applyStaticLang(){
    1.143, so the exact-match walker missed it at every version bump and
    the footer never translated. The walker skips #appFooter (above) and
    footerPaint owns its text in both languages. */
-const APP_VERSION='1.323';
+const APP_VERSION='1.324';
 function footerPaint(){const f=$('appFooter');if(f)f.textContent=L('الحارس ','The Guardian ')+APP_VERSION+L(' — مشروع مجاني لكل إنسان، في كل بلد.',' — a free project for every human, in every country.')}
 function localizeStyle(st){
   if(uiLang!=='en'||!st)return st;
@@ -4366,6 +4366,13 @@ window.__onPackDone=r=>{
     PT.textContent=packJobRefresh?L('تعذّر إكمال التحديث (انقطع الاتصال؟) — ما جُلب حُدّث والباقي بقي صالحًا؛ أعد التحديث لاستكماله.','The update could not finish (connection lost?) — what was fetched is updated and the rest stays valid; run the update again to complete it.'):L('تعذّر إكمال التنزيل (انقطع الاتصال؟) — ما نزل محفوظ، أعد المحاولة لاستكمال الباقي.','The download could not finish (connection lost?) — what arrived is saved; try again to complete the rest.');
   }
   renderPacks();
+  /* 1.324 (Hilal's report: after downloading a copied-coordinate pack
+     and pressing Update — «لا تحديثات» — the estimate above still
+     showed thousands of «عنصر جديد» that were never downloaded): the
+     estimate was never refreshed when a download/update finished, so
+     the pre-download count stayed on screen as if those new items
+     were still owed. Repaint it from the tiles now on the phone. */
+  refreshPackEst();
   if(packResume&&!packDownloading)paintPackResume(); // 1.245
   // Queue (1.45): a finished download starts the next queued one by itself;
   // any cancel (keep or discard) stops the whole line — predictable.

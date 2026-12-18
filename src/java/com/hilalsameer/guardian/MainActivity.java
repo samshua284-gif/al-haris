@@ -1487,7 +1487,19 @@ public class MainActivity extends Activity {
                                         sourceMissing.incrementAndGet(); processed.incrementAndGet();
                                     } else if (vec && !missing && !vecChanged && !baseline) {
                                         syncedC.incrementAndGet(); processed.incrementAndGet();
-                                    } else if (missing && !"404".equals(etagFor(f))) {
+                                    } else if (missing) {
+                                        /* 1.324 (Hilal's report: the new items were
+                                           not downloaded after Update on a copied-
+                                           coordinate pack): a MISSING tile is fetched
+                                           directly, even when an old 404 record from
+                                           an earlier pack/area sits on it. Routing it
+                                           through the HEAD verification let a failed
+                                           HEAD count it «unverifiable» and leave the
+                                           new tile undownloaded; the fetch itself
+                                           re-records 404 if the source still has
+                                           nothing. (Vec 404 inside the same build is
+                                           still skipped above — the estimate does
+                                           not count those as new either.) */
                                         newC.incrementAndGet();
                                         tasks.add(() -> fetchSmartTile(f, url, processed, updated, newC, changedC, sourceMissing, bytes, fails, consecFails, abortedF, planHolder[0]));
                                     } else {
@@ -1640,7 +1652,14 @@ public class MainActivity extends Activity {
                 } else {
                     String[] head = headInfo(url); // {status, etag, length}
                     String stored = etagFor(f);
-                    if (head == null) {
+                    if (head == null && !present) {
+                        // 1.324: no local copy and HEAD unreachable — try
+                        // the fetch itself rather than leaving a new tile
+                        // undownloaded after an update.
+                        newC.incrementAndGet();
+                        fetchSmartTile(f, url, processed, updated, newC, changedC, sourceMissing, bytes, fails, consecFails, abortedF, planTotal);
+                        fetched = true;
+                    } else if (head == null) {
                         // Server unreachable for this tile: keep the local
                         // copy, count it honestly, never claim sync.
                         unverifiable.incrementAndGet();
