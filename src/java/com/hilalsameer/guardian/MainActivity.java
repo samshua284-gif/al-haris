@@ -1360,7 +1360,10 @@ public class MainActivity extends Activity {
                         JSONArray kept = new JSONArray();
                         boolean placed = false;
                         for (int i = 0; i < packs.length(); i++) {
-                            JSONObject e = packs.optJSONObject(i); if (e == null) continue;
+                            JSONObject e = packs.optJSONObject(i);
+                            // 1.316 general: an entry we cannot read is
+                            // preserved verbatim, never silently dropped.
+                            if (!validPackEntry(e)) { kept.put(packs.opt(i)); continue; }
                             String ek = e.optString("name") + "|" + e.optInt("radiusKm") + "|"
                                     + Math.round(e.optDouble("lat") * 100) + "|"
                                     + Math.round(e.optDouble("lng") * 100);
@@ -1536,7 +1539,8 @@ public class MainActivity extends Activity {
                        fetched new tiles. */
                     boolean placed = false;
                     for (int i = 0; i < packs.length(); i++) {
-                        JSONObject e = packs.optJSONObject(i); if (e == null) continue;
+                        JSONObject e = packs.optJSONObject(i);
+                        if (!validPackEntry(e)) { kept.put(packs.opt(i)); continue; } // 1.316: preserve unreadable entries
                         String ek = e.optString("name") + "|" + e.optInt("radiusKm") + "|"
                                 + Math.round(e.optDouble("lat") * 100) + "|" + Math.round(e.optDouble("lng") * 100);
                         if (ek.equals(key)) { if (!placed) { kept.put(pk); placed = true; } }
@@ -1767,8 +1771,9 @@ public class MainActivity extends Activity {
             try {
                 JSONObject o = new JSONObject();
                 android.content.SharedPreferences sp = G.p(MainActivity.this);
-                // Dedupe (1.42): collapse identical pack entries to the newest one and
-                // persist the cleaned list, so what is shown is what deletePack indexes.
+                // Dedupe (1.42) for DISPLAY only. 1.316 general: listing
+                // never rewrites the registry — a read path must not be
+                // able to drop a pack entry. Deletion is by identity.
                 JSONArray rawPacks = new JSONArray(sp.getString("packs", "[]"));
                 java.util.LinkedHashMap<String, JSONObject> byKey = new java.util.LinkedHashMap<>();
                 for (int i = 0; i < rawPacks.length(); i++) {
@@ -1780,8 +1785,6 @@ public class MainActivity extends Activity {
                 }
                 JSONArray packs = new JSONArray();
                 for (JSONObject e : byKey.values()) packs.put(e);
-                if (packs.length() != rawPacks.length())
-                    sp.edit().putString("packs", packs.toString()).apply();
                 o.put("packs", packs);
                 o.put("tilesMB", Math.round(dirSize(new File(getFilesDir(), "tiles")) / 104857.6) / 10.0);
                 loadSessionFiles(); // 1.245: partial count survives Recents removal
@@ -1879,7 +1882,10 @@ public class MainActivity extends Activity {
             } catch (Exception e) { return "{\"ok\":false}"; }
         }
 
-        @JavascriptInterface public void clearTiles() {
+        /* 1.316 general: erasing EVERYTHING needs the explicit token
+           the two-step armed button sends; a stray call does nothing. */
+        @JavascriptInterface public void clearTiles(String confirmToken) {
+            if (!"ERASE_ALL_PACKS".equals(confirmToken)) return;
             deleteRecursive(new File(getFilesDir(), "tiles"));
             // 1.244: fingerprints describe tiles that no longer exist —
             // a stale 404/ETag must never block a fresh download.

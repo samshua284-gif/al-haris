@@ -27,6 +27,10 @@ ok('registry committed before tile deletion',
 ok('session discard fail safe',java.includes('if (keep == null) return; // 1.316: unreadable registry — delete nothing'));
 ok('clear-all two-step armed',app.includes('clearTilesArmed')&&app.includes('متأكد؟ مسح كل الحزم والخرائط'));
 ok('clear-all still confirm-guarded',app.includes("confirm(L('مسح كل الخرائط المنزّلة وسجلات الحزم؟'"));
+ok('listPacks never rewrites registry',!java.includes('persist the cleaned list'));
+ok('unreadable entries preserved verbatim',java.includes('kept.put(packs.opt(i)); continue;'));
+ok('clearTiles native token guard',java.includes('clearTiles(String confirmToken)')&&java.includes('"ERASE_ALL_PACKS".equals(confirmToken)'));
+ok('JS sends erase token',app.includes("GN.clearTiles('ERASE_ALL_PACKS')"));
 /* Behaviour simulation of the identity rule on Hilal's own list:
    deleting موقعي الحالي 500 must keep the other four packs. */
 const packs=[

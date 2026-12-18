@@ -4607,7 +4607,7 @@ $('btnClearTiles').onclick=()=>{
   if(!clearTilesArmed){clearTilesArmed=true;b.textContent=L('متأكد؟ مسح كل الحزم والخرائط','Sure? Erase ALL packs and maps');clearTilesArmT=setTimeout(()=>{clearTilesArmed=false;b.textContent=L('مسح كل الخرائط المنزّلة','Erase all downloaded maps')},4000);return}
   clearTimeout(clearTilesArmT);clearTilesArmed=false;b.textContent=L('مسح كل الخرائط المنزّلة','Erase all downloaded maps');
   if(!confirm(L('مسح كل الخرائط المنزّلة وسجلات الحزم؟','Erase all downloaded maps and pack records?')))return;
-  GN.clearTiles();clearPackResume();partialTiles=0;renderPacks();
+  GN.clearTiles('ERASE_ALL_PACKS');clearPackResume();partialTiles=0;renderPacks();
   refreshMapStyle(true); /* 1.312: cached tiles must not outlive the erase */
 };
 
