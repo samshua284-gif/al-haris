@@ -97,7 +97,7 @@ function applyStaticLang(){
    1.143, so the exact-match walker missed it at every version bump and
    the footer never translated. The walker skips #appFooter (above) and
    footerPaint owns its text in both languages. */
-const APP_VERSION='1.327';
+const APP_VERSION='1.328';
 function footerPaint(){const f=$('appFooter');if(f)f.textContent=L('الحارس ','The Guardian ')+APP_VERSION+L(' — مشروع مجاني لكل إنسان، في كل بلد.',' — a free project for every human, in every country.')}
 function localizeStyle(st){
   if(uiLang!=='en'||!st)return st;
@@ -829,7 +829,17 @@ function applyHeadingUp(){if(!headingUp||!mapObj)return;
          geographically (pin bearing / displayed dot -> pin);
          this fixes their screen angle against his front.
          Walking: no correction, exactly as 1.312. */
-      desired=smHeading-((!(typeof dispWalking!=='undefined'&&dispWalking)&&_mp&&_mp._fyBase!=null)?_mp._fyBase:0);
+      /* 1.328: map rotation proportional to the phone's deviation
+         strength, sitting and walking alike: desired bearing =
+         pin-path bearing + the signed deviation of the (corrected)
+         phone front from that path. Deviation 10 deg rotates the
+         map 10 deg off pin-up, 30 -> 30, opposite -> 180; green
+         above is deviation 0, map fixed on the pin path. */
+      const _front=smHeading-((!(typeof dispWalking!=='undefined'&&dispWalking)&&_mp&&_mp._fyBase!=null)?_mp._fyBase:0);
+      const _pinBase=(typeof ptrLockBrg!=='undefined'&&ptrLockBrg!=null)?ptrLockBrg
+        :(near&&applyHeadingUp._tbSm!=null?applyHeadingUp._tbSm
+        :brg(((typeof dispLoc!=='undefined'&&dispLoc)?dispLoc:myLoc).lat,((typeof dispLoc!=='undefined'&&dispLoc)?dispLoc:myLoc).lng,navTarget.lat,navTarget.lng));
+      desired=_pinBase+(((_front-_pinBase+540)%360)-180);
       band=(typeof dispWalking!=='undefined'&&dispWalking)?3:0.6;proof=(document.getElementById('mePtr')&&document.getElementById('mePtr')._fyHold)?0:((typeof dispWalking!=='undefined'&&dispWalking)?600:0);rate=90} /* 1.323: sitting deviated band 1.5->0.6 deg (arrow/line settle on the true deviation, not 1.5 deg short) and no second proof sitting — the colour judge already proved the deviation, a further 250 ms only delayed the map; walking band 3 + proof 600 exactly as 1.312 */ /* 1.308: fast-yellow hold is already sustained proof — map rotates at once, no second 600 ms wait */ /* 1.322: sitting deviated, stop band 3 -> 1.5 deg (the glide stopped a full 3 deg short, the unfinished tail he felt) and proof 600 -> 250 ms; walking keeps band 3 + proof 600 exactly as 1.312, symmetric right/left */ /* 1.306 stable literal phone front, deviated only since 1.308 */
   }
   if(mapObj.getBearing)lastBearingApplied=mapObj.getBearing(); /* 1.306: judge from the map's ACTUAL bearing, never a stale/frozen applied value */
@@ -2794,6 +2804,15 @@ function ensureNavLine(){
   }catch(e){return false}
 }
 function navLinePaint(){
+  /* 1.328 (Hilal's order, clarified by him: «تثبيت الخريطة في
+     وضع الجلوس والمشي على مسار الدبوس... ويكون دوران الخريطة
+     حسب قوة انعكاس الهاتف، والسهم والخط باللون الأصفر يتجهان
+     إلى الدبوس» and «والسهم والخط الأخضر ثابتين مع ثبات
+     الخريطة على اتجاه الدبوس»): straight, map fixed on the pin
+     path with green arrow AND green dashed line fixed up with
+     it, sitting and walking; deviated, map rotates in
+     proportion to the phone's deviation and arrow+line turn
+     yellow, aimed at the pin. */
   const green=(typeof ptrGreen!=='undefined'&&ptrGreen);
   const col=green?'rgba(61,255,122,.65)':'rgba(255,217,77,.60)';
   const glow=green?'rgba(61,255,122,.35)':'rgba(255,217,77,.30)';
