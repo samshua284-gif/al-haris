@@ -97,7 +97,7 @@ function applyStaticLang(){
    1.143, so the exact-match walker missed it at every version bump and
    the footer never translated. The walker skips #appFooter (above) and
    footerPaint owns its text in both languages. */
-const APP_VERSION='1.329';
+const APP_VERSION='1.330';
 function footerPaint(){const f=$('appFooter');if(f)f.textContent=L('الحارس ','The Guardian ')+APP_VERSION+L(' — مشروع مجاني لكل إنسان، في كل بلد.',' — a free project for every human, in every country.')}
 function localizeStyle(st){
   if(uiLang!=='en'||!st)return st;
@@ -3955,7 +3955,14 @@ function fillPackCenters(){
   if(coordPlace){const o4=document.createElement('option');o4.value='coords';o4.textContent='🧭 '+coordDisplayName();sel.appendChild(o4);}
   // 1.130: saved places no longer offered as pack centres (Hilal: the list would keep accumulating) — centres are current location or map centre only.
   if(cur)sel.value=cur;
-  const del=$('btnDelCoords');if(del)del.classList.toggle('hidden',!coordPlace||packDownloading); // 1.228; 1.245: result stays until complete/cancel
+  /* 1.330 (Hilal's screenshot: «مركز الحزمة» field completely empty
+     while the coordinate still showed in the estimate below): the
+     previous selection ('coords') no longer existed among the rebuilt
+     options, so assigning it left the select with NO value at all —
+     an empty field. A vanished selection now falls back clearly to
+     «موقعي الحالي»; the field is never empty. */
+  if(sel.value!==cur)sel.value='loc';
+  const del=$('btnDelCoords');if(del)del.classList.toggle('hidden',!coordPlace||packDownloading); // 1.228; 1.330: coordinate stays until delete/exit
   const delS=$('btnDelSearch');if(delS)delS.classList.toggle('hidden',!(searchedPlace||lastSearchQuery)||packDownloading); // 1.236; 1.245
 }
 /* 1.289: every location fix on the open map used to re-run the
@@ -4196,11 +4203,19 @@ function clearPackResume(){
   try{localStorage.removeItem('packResume')}catch(e){}
   paintPackResume();
 }
-/* 1.245 (Hilal's addition): the search/coordinate result used for the
-   pack stays visible through downloading, stopping, leaving and
-   returning — it disappears only when that download completes or is
-   cancelled with discard. A different result the user found meanwhile
-   is never touched (coordinates must match the finished job). */
+/* 1.245 (Hilal's addition): the search result used for the pack stays
+   visible through downloading, stopping, leaving and returning — it
+   disappears only when that download completes or is cancelled with
+   discard. A different result the user found meanwhile is never
+   touched (coordinates must match the finished job).
+   1.330 (Hilal's order: «تختفي الإحداثية من مركز الحزمة، عدّلها على
+   أن تختفي بعد الحذف أو الخروج من التطبيق فقط», with his screenshot
+   of the empty centre field): the typed COORDINATE is no longer
+   cleared here at all — not on completion, not on discard. It stays
+   in the pack-centre list, selected, with its input and message,
+   until he presses «حذف الإحداثيات» himself or leaves the app
+   (coordPlace is in-memory only; a stopped download's saved resume
+   still restores it per 1.245). */
 function clearPackCentreResult(kind,job){
   let cleared=false;
   if(kind==='search'&&searchedPlace&&job
@@ -4209,14 +4224,8 @@ function clearPackCentreResult(kind,job){
     $('packSearchInp').value='';$('packSearchRes').innerHTML='';
     packSearchMsgKind='';packSearchMsgArg='';paintPackSearchMsg();cleared=true;
   }
-  if(kind==='coords'&&coordPlace&&job
-      &&Math.abs(coordPlace.lat-job.lat)<1e-6&&Math.abs(coordPlace.lng-job.lng)<1e-6){
-    coordPlace=null;$('packCoordInp').value='';
-    packCoordMsgKind='';packCoordMsgArg='';paintPackCoordMsg();cleared=true;
-  }
   if(cleared){
-    fillPackCenters();
-    if($('packCenter').value==='search'||$('packCenter').value==='coords')$('packCenter').value='loc';
+    fillPackCenters(); // 1.330: vanished selection falls back to «موقعي الحالي», never empty
     refreshPackEst();
   }
   return cleared;
@@ -4391,7 +4400,7 @@ window.__onPackDone=r=>{
   if(plainDone&&(r.ok||r.discarded)){
     const doneKind=packResume?packResume.centreKind:'',doneJob=packCurrentJob;
     clearPackResume();
-    clearPackCentreResult(doneKind,doneJob); // 1.245: only now may the result disappear
+    clearPackCentreResult(doneKind,doneJob); // 1.245 search only; 1.330: coordinate stays until delete/exit
   }
   else if(plainDone&&packResume){
     packResume.status='paused';
@@ -4699,7 +4708,7 @@ $('btnDiscardPack').onclick=()=>{
   if(!packDownloading){
     const discKind=packResume?packResume.centreKind:'';
     const discJob=packResume?packResume.job:null;
-    clearPackResume();clearPackCentreResult(discKind,discJob); // 1.245: cancel = result may disappear
+    clearPackResume();clearPackCentreResult(discKind,discJob); // 1.245 search only; 1.330: coordinate stays until delete/exit
     partialTiles=0;updatePackButtons();$('packProgTxt').textContent=L('أُلغي التنزيل وحُذفت بلاطات هذه الجلسة.','Download cancelled — this session’s tiles were deleted.');$('packProgBar').style.width='0%';setTimeout(renderPacks,400)}
 };
 function fixAgeMs(){return (myLoc&&myLoc.at)?(Date.now()-myLoc.at):Infinity}
