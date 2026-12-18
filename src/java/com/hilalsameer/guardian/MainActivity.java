@@ -148,15 +148,25 @@ public class MainActivity extends Activity {
         // removal from the active apps gives none of it (record closed,
         // new task, null bundle, new process), so the pin and its
         // guidance hide in saved/return/journey alike.
-        int pinTid = getTaskId();
-        int pinPrevTid = G.pinTaskId(this);
-        boolean pinSameProcess = pinProcessSeen;
-        pinProcessSeen = true;
-        pinTaskWasOpen = G.pinTaskOpen(this)
-            && (pinSameProcess || b != null || !isTaskRoot()
-                || (pinPrevTid > 0 && pinTid == pinPrevTid));
+        // 1.338 (Hilal: hiding after removal from the active apps now
+        // succeeds, but keeping the pin + guidance after closing to
+        // the home screen still fails, all three modes): 1.337's
+        // positive-proof conditions still read some home-screen
+        // returns as removals on his phone (activity finished by
+        // Back, process/activity recreated with a null bundle and a
+        // new task id while the task stayed in the active apps).
+        // The decision is the recorded EVENT alone again, as in
+        // 1.336 — which kept correctly — but removal recording is
+        // now the proven 1.337 pair (onTaskRemoved AND onDestroy
+        // isFinishing), and Back no longer finishes the activity
+        // (onBackPressed below moves the task to the back, exactly
+        // closing to the home screen with the task active), so
+        // isFinishing can no longer be a home-screen close in
+        // disguise. Only removal from the active apps closes the
+        // record; every other return keeps pin + guidance.
+        pinTaskWasOpen = G.pinTaskOpen(this);
         G.setPinTaskOpen(this, true);
-        G.setPinTaskId(this, pinTid);
+        G.setPinTaskId(this, getTaskId());
         // 1.282 (Hilal: black screen unchanged at open): the manifest
         // theme GuardianTheme carries a navy window/splash background.
         // The old code reverted to the stock Material theme here —
@@ -438,6 +448,18 @@ public class MainActivity extends Activity {
         G.setUiAlive(this, false);
         try { if (smgr != null) smgr.unregisterListener(azListener); } catch (Exception ignored) {}
         try { lm.removeUpdates(uiLoc); } catch (Exception ignored) {}
+    }
+
+    /* 1.338: Back (button or gesture) closes the app to the home
+       screen WITHOUT finishing the activity: the task stays in the
+       active apps with the pin and its guidance standing, exactly
+       Hilal's home-screen close. Before this, Back at the root
+       finished MainActivity, onDestroy saw isFinishing, and the
+       1.337 removal recorder read a home-screen close as a removal
+       from the active apps. Removal itself still finishes the
+       activity, so the recorder below keeps hiding the pin then. */
+    @Override public void onBackPressed() {
+        moveTaskToBack(true);
     }
 
     /* 1.337: second removal recorder. Swiping/Close-all from the
