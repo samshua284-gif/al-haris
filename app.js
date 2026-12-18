@@ -62,6 +62,7 @@ const AR2EN={
 '✅ تأكّد وصول رسالة الاستغاثة إلى هاتف المستقبِل (تقرير تسليم من الشبكة).':"✅ Confirm the SOS message reached the recipient's phone (a delivery report from the network).",
 'حفظ الإعداد':'Save settings','مستودع المشروع على GitHub':'Project repository on GitHub','📋 نسخ الرابط':'📋 Copy link','إعادة الضبط — مسح ما كتبتُه بيدي':'Reset — erase what I wrote by hand',
 'كل شيء يُحفَظ على هاتفك فقط. لا حسابات ولا خوادم ولا إنترنت.':'Everything is stored on your phone only. No accounts, no servers, no internet.',
+'عند حذف التطبيق: فعّل «الاحتفاظ ببيانات التطبيق» في نافذة الحذف، فتبقى حزمك المنزّلة وأماكنك المحفوظة وإعدادك كما هي عند إعادة التنزيل.':'When uninstalling the app: turn on “Keep app data” in the uninstall dialog, and your downloaded packs, saved places and settings will be exactly as they were when you reinstall.',
 '✅ أنا بخير — ألغِ الاستغاثة':'✅ I am fine — cancel the SOS',
 '🎯 وضع صيد الإشارة — امشِ واتبع القوة':'🎯 Signal hunt mode — walk and follow the strength',
 '2G — شبكة الاستغاثة':'2G — the SOS network',
@@ -96,7 +97,7 @@ function applyStaticLang(){
    1.143, so the exact-match walker missed it at every version bump and
    the footer never translated. The walker skips #appFooter (above) and
    footerPaint owns its text in both languages. */
-const APP_VERSION='1.325';
+const APP_VERSION='1.326';
 function footerPaint(){const f=$('appFooter');if(f)f.textContent=L('الحارس ','The Guardian ')+APP_VERSION+L(' — مشروع مجاني لكل إنسان، في كل بلد.',' — a free project for every human, in every country.')}
 function localizeStyle(st){
   if(uiLang!=='en'||!st)return st;

@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.hilalsameer.guardian"
-    android:versionCode="326"
-    android:versionName="1.325">
+    android:versionCode="327"
+    android:versionName="1.326">
 
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="34" />
 
@@ -21,11 +21,22 @@
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
     <!-- INTERNET exists only for offline-map tile downloads (agreed 1.22). -->
 
+    <!-- 1.326 (Hilal: keep packs/places/everything across uninstall+reinstall):
+         hasFragileUserData (Android 10+) makes the system uninstall dialog
+         offer "Keep app data". If he ticks it, ALL app data stays on the
+         phone while the app is gone — downloaded pack tiles/glyphs/etags
+         (files/), packs+places+settings (SharedPreferences) and WebView
+         localStorage — and reinstalling the same-signed app picks it up
+         exactly as it was. Without the tick (or uninstalling via Play
+         Store/adb, which show no such option) Android deletes it all;
+         no app can prevent that. Runtime permissions are NOT data and
+         must be granted again after reinstall. -->
     <application
         android:name=".GApp"
         android:label="الحارس"
         android:icon="@drawable/icon"
         android:allowBackup="false"
+        android:hasFragileUserData="true"
         android:theme="@style/GuardianTheme">
 
         <activity
