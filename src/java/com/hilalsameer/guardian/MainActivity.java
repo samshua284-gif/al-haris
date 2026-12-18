@@ -1119,19 +1119,45 @@ public class MainActivity extends Activity {
         /* Every tile path some registered pack (except exceptIdx) or the
            Oman base skeleton still needs — the keep-set shared by pack
            deletion and session discard, so neither can break another pack. */
-        private java.util.HashSet<String> keepTilePaths(int exceptIdx) {
+        /* 1.316 (Hilal's report): deleting one pack wiped every pack.
+           The keep-set must FAIL SAFE: if any other pack entry cannot
+           be read exactly, return null and the caller deletes NOTHING —
+           a swallowed exception here used to shrink the keep-set and
+           shared tiles of the surviving packs were deleted. */
+        static boolean validPackEntry(JSONObject e) {
+            if (e == null) return false;
+            double lat = e.optDouble("lat", Double.NaN);
+            double lng = e.optDouble("lng", Double.NaN);
+            int r = e.optInt("radiusKm", 0);
+            return Double.isFinite(lat) && Double.isFinite(lng)
+                    && Math.abs(lat) <= 90 && Math.abs(lng) <= 180
+                    && (r == 25 || r == 50 || r == 500);
+        }
+        static String packIdentityKey(JSONObject e) {
+            return e.optString("name") + "|" + e.optInt("radiusKm") + "|"
+                    + Math.round(e.optDouble("lat") * 100) + "|"
+                    + Math.round(e.optDouble("lng") * 100);
+        }
+        private java.util.HashSet<String> keepTilePathsExceptKey(String exceptKey) {
             java.util.HashSet<String> keep = new java.util.HashSet<>();
             try {
                 JSONArray packs = new JSONArray(G.p(MainActivity.this).getString("packs", "[]"));
                 for (int i = 0; i < packs.length(); i++) {
-                    if (i == exceptIdx) continue;
-                    JSONObject e = packs.optJSONObject(i); if (e == null) continue;
+                    JSONObject e = packs.optJSONObject(i);
+                    if (!validPackEntry(e)) return null; // fail safe: delete nothing
+                    if (exceptKey != null && packIdentityKey(e).equals(exceptKey)) continue;
                     keep.addAll(packTilePaths(e.optDouble("lat"), e.optDouble("lng"),
                             e.optInt("radiusKm")));
                 }
-            } catch (Exception ignored) {}
+            } catch (Exception ex) { return null; }
             keep.addAll(baseSkeletonPaths());
             return keep;
+        }
+        private java.util.HashSet<String> keepTilePaths(int exceptIdx) {
+            // Legacy index form kept only for session discard (exceptIdx -1
+            // = keep every pack); pack deletion uses identity, never index.
+            if (exceptIdx >= 0) return null;
+            return keepTilePathsExceptKey(null);
         }
         /* Discard = delete this session's new tiles that no registered
            pack needs. A partial download later completed by an
@@ -1144,6 +1170,7 @@ public class MainActivity extends Activity {
             }
             if (mine.isEmpty()) return;
             java.util.HashSet<String> keep = keepTilePaths(-1);
+            if (keep == null) return; // 1.316: unreadable registry — delete nothing
             for (File f : mine) if (!keep.contains(relTilePath(f))) f.delete();
             try { sessionListFile().delete(); } catch (Exception ignored) {}
         }
@@ -1800,36 +1827,57 @@ public class MainActivity extends Activity {
            tiles that belong ONLY to this pack. Tiles shared with other registered packs
            and the shared far-zoom skeleton (vec z7–10 / sat z7–9 over the Oman bbox,
            which the base pack also uses) are kept — «مسح الكل» remains the nuclear option. */
-        @JavascriptInterface public String deletePackTiles(int idx) {
+        /* 1.316 (Hilal's report): deletion is by pack IDENTITY
+           (name+radius+centre), never by list index — an index taken
+           from a rendered list can point at a different pack after a
+           download finishes or the list is deduped, and one tap then
+           removes the wrong pack. Only entries with that exact identity
+           leave the registry; every other pack stays, and only tiles
+           no surviving pack (or the base skeleton) needs are deleted.
+           The registry is committed BEFORE any tile is touched, so a
+           failure mid-way can only leave orphan tiles, never a pack
+           whose tiles are gone. */
+        @JavascriptInterface public String deletePackTiles(String identityJson) {
             if (packThread != null && packThread.isAlive()) {
                 packCancel = true;
                 try { packThread.join(4000); } catch (Exception ignored) {}
+                if (packThread.isAlive()) return "{\"ok\":false}";
             }
             try {
+                JSONObject want = new JSONObject(identityJson);
+                if (!validPackEntry(want)) return "{\"ok\":false}";
+                String key = packIdentityKey(want);
                 android.content.SharedPreferences sp = G.p(MainActivity.this);
                 JSONArray packs = new JSONArray(sp.getString("packs", "[]"));
-                JSONObject victim = packs.optJSONObject(idx);
+                JSONObject victim = null;
+                JSONArray keptPacks = new JSONArray();
+                for (int i = 0; i < packs.length(); i++) {
+                    JSONObject e = packs.optJSONObject(i);
+                    if (!validPackEntry(e)) return "{\"ok\":false}"; // fail safe
+                    if (packIdentityKey(e).equals(key)) { if (victim == null) victim = e; }
+                    else keptPacks.put(e);
+                }
                 if (victim == null) return "{\"ok\":false}";
-                java.util.HashSet<String> keep = keepTilePaths(idx); // 1.244: same keep-set as session discard
+                java.util.HashSet<String> keep = keepTilePathsExceptKey(key);
+                if (keep == null) return "{\"ok\":false}";
                 java.util.HashSet<String> mine = packTilePaths(victim.optDouble("lat"),
                         victim.optDouble("lng"), victim.optInt("radiusKm"));
                 mine.removeAll(keep);
+                if (!sp.edit().putString("packs", keptPacks.toString()).commit())
+                    return "{\"ok\":false}";
                 long freed = 0; int del = 0;
                 File root = getFilesDir();
                 for (String rel : mine) {
                     File f = new File(root, rel);
                     if (f.exists()) { freed += f.length(); if (f.delete()) del++; }
                 }
-                JSONArray keptPacks = new JSONArray();
-                for (int i = 0; i < packs.length(); i++) if (i != idx) keptPacks.put(packs.get(i));
-                sp.edit().putString("packs", keptPacks.toString()).apply();
                 JSONObject o = new JSONObject();
                 o.put("ok", true); o.put("deleted", del);
+                o.put("remainingPacks", keptPacks.length());
                 o.put("mb", Math.round(freed / 104857.6) / 10.0);
                 return o.toString();
             } catch (Exception e) { return "{\"ok\":false}"; }
         }
-
 
         @JavascriptInterface public void clearTiles() {
             deleteRecursive(new File(getFilesDir(), "tiles"));

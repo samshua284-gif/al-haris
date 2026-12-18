@@ -96,7 +96,7 @@ function applyStaticLang(){
    1.143, so the exact-match walker missed it at every version bump and
    the footer never translated. The walker skips #appFooter (above) and
    footerPaint owns its text in both languages. */
-const APP_VERSION='1.315';
+const APP_VERSION='1.316';
 function footerPaint(){const f=$('appFooter');if(f)f.textContent=L('الحارس ','The Guardian ')+APP_VERSION+L(' — مشروع مجاني لكل إنسان، في كل بلد.',' — a free project for every human, in every country.')}
 function localizeStyle(st){
   if(uiLang!=='en'||!st)return st;
@@ -3988,7 +3988,7 @@ function renderPacks(){
       if(!armed){armed=true;del.textContent=L('متأكد؟ احذف بلاطاتها','Sure? Delete its tiles');armT=setTimeout(()=>{armed=false;del.textContent=L('حذف الحزمة','Delete pack')},4000);return}
       clearTimeout(armT);del.textContent=L('جارٍ الحذف…','Deleting…');del.disabled=true;
       setTimeout(()=>{
-        let res={};try{res=JSON.parse(GN.deletePackTiles(i))}catch(e){}
+        let res={};try{res=JSON.parse(GN.deletePackTiles(JSON.stringify({name:pk.name,lat:pk.lat,lng:pk.lng,radiusKm:pk.radiusKm})))}catch(e){} // 1.316: delete by identity, never by list index
         renderPacks();
         if(res.ok)$('packProgTxt').textContent=L('حُذفت بلاطات الحزمة الخاصة بها: ',"Deleted this pack's own tiles: ")+res.deleted+L(' بلاطة · ',' tiles · ')+res.mb+L(' ميغا حُرّرت. البلاطات المشتركة مع حزم أخرى وطبقة الزوم البعيد بقيت.',' MB freed. Tiles shared with other packs and the far-zoom layer stayed.');
         else $('packProgTxt').textContent=L('تعذّر الحذف — أعد المحاولة.','Deletion failed — try again.');
@@ -4599,7 +4599,13 @@ function paintPlacesToggle(){
 }
 function togglePlacesHidden(){placesHidden=!placesHidden;paintPlacesToggle();return placesHidden}
 $('btnTogglePlaces').onclick=()=>{togglePlacesHidden()};
+/* 1.316: «مسح الكل» is two-step armed like pack deletion, so one
+   stray tap can never wipe every pack. */
+let clearTilesArmed=false,clearTilesArmT=null;
 $('btnClearTiles').onclick=()=>{
+  const b=$('btnClearTiles');
+  if(!clearTilesArmed){clearTilesArmed=true;b.textContent=L('متأكد؟ مسح كل الحزم والخرائط','Sure? Erase ALL packs and maps');clearTilesArmT=setTimeout(()=>{clearTilesArmed=false;b.textContent=L('مسح كل الخرائط المنزّلة','Erase all downloaded maps')},4000);return}
+  clearTimeout(clearTilesArmT);clearTilesArmed=false;b.textContent=L('مسح كل الخرائط المنزّلة','Erase all downloaded maps');
   if(!confirm(L('مسح كل الخرائط المنزّلة وسجلات الحزم؟','Erase all downloaded maps and pack records?')))return;
   GN.clearTiles();clearPackResume();partialTiles=0;renderPacks();
   refreshMapStyle(true); /* 1.312: cached tiles must not outlive the erase */
