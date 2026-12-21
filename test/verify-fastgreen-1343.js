@@ -17,9 +17,9 @@ const dir=process.argv[2]||'/home/hatch/workspace/guardian-app';
 const src=fs.readFileSync(dir+'/app.js','utf8');
 let pass=0,fail=0;
 function ok(n,c,x){if(c){pass++;console.log('PASS '+n)}else{fail++;console.log('FAIL '+n+(x!==undefined?' — '+x:''))}}
-ok('APP_VERSION 1.344',src.includes("const APP_VERSION='1.344';"));
+ok('APP_VERSION 1.344',src.includes("const APP_VERSION='1.345';"));
 try{const man=fs.readFileSync(dir+'/src/AndroidManifest.xml','utf8');
-  ok('manifest 1.344 vc345',man.includes('versionName="1.344"')&&man.includes('versionCode="345"'));}catch(e){ok('manifest 1.344 vc345',false)}
+  ok('manifest 1.345 vc346',man.includes('versionName="1.345"')&&man.includes('versionCode="346"'));}catch(e){ok('manifest 1.345 vc346',false)}
 ok('dashed line paint follows ptrGreen',src.includes("const green=(typeof ptrGreen!=='undefined'&&ptrGreen);")&&src.includes("rgba(61,255,122,.65)"));
 function extractFn(s,name){const i=s.indexOf('function '+name+'(');let d=0,k=s.indexOf('{',i),st=null;
  while(k<s.length){const c=s[k],n=s[k+1];

@@ -101,7 +101,7 @@ function applyStaticLang(){
    1.143, so the exact-match walker missed it at every version bump and
    the footer never translated. The walker skips #appFooter (above) and
    footerPaint owns its text in both languages. */
-const APP_VERSION='1.344';
+const APP_VERSION='1.345';
 function footerPaint(){const f=$('appFooter');if(f)f.textContent=L('الحارس ','The Guardian ')+APP_VERSION+L(' — مشروع مجاني لكل إنسان، في كل بلد.',' — a free project for every human, in every country.')}
 function localizeStyle(st){
   if(uiLang!=='en'||!st)return st;
@@ -1999,7 +1999,10 @@ function loadArtSoon(){
   document.body.appendChild(sc);
 }
 if(ART)caravanInit();
-requestAnimationFrame(()=>requestAnimationFrame(loadArtSoon));
+/* 1.345: sprites (2.3 MB) wait for idle so they never compete with
+   first refresh/home render; caravan walks in a moment later. */
+if(window.requestIdleCallback)requestIdleCallback(loadArtSoon,{timeout:2500});
+else setTimeout(loadArtSoon,900);
 requestAnimationFrame(caravanLoop);
 
 

@@ -32,7 +32,7 @@
   </header>
 
   <section class="card scenecard">
-    <div id="sceneWrap"><img id="sceneBg" src="scene.jpg" alt="" fetchpriority="high"><div id="caravan"></div>
+    <div id="sceneWrap"><img id="sceneBg" src="scene.jpg" alt="" fetchpriority="low" decoding="async"><div id="caravan"></div>
       <div class="heroBar">
         <span id="animState">قافلتك تمشي…</span>
       </div>
@@ -359,6 +359,20 @@
   </div>
 </div>
 <!-- 1.280: art.js (2.3 MB camel sprites) and style.js (map style) no longer block first paint; app.js loads them after the home page is on screen / with the map engine. -->
-<script src="app.js" defer></script>
+<!-- 1.345 (Hilal: 1.344 veil ~2.3 s, not as fast as Lawhati): the veil
+     used to leave from inside app.js, so it waited for the whole
+     307 KB script to download, parse and run its top-level wiring.
+     The home page is static HTML: paint it first, drop the veil,
+     then load app.js (preloaded in head). English keeps the veil
+     until app.js has translated, so no Arabic flash. Fallback timer
+     loads app.js even if rAF never fires. -->
+<script>
+(function(){var done=false;function go(){if(done)return;done=true;
+  var en=false;try{en=localStorage.getItem('uiLang')==='en'}catch(e){}
+  if(!en){var v=document.getElementById('bootVeil');if(v)v.remove()}
+  var sc=document.createElement('script');sc.src='app.js';document.body.appendChild(sc)}
+requestAnimationFrame(function(){requestAnimationFrame(go)});
+setTimeout(go,1200)})();
+</script>
 </body>
 </html>

@@ -42,7 +42,7 @@ ok(main.includes('G.armed(this) || G.safePending(this))) startWatcher();'),'arme
 ok(main.includes('web.postDelayed(() -> startWatcher(), 600)'),'idle watcher deferred');
 
 // Version together
-ok(man.includes('versionCode="345"')&&man.includes('versionName="1.344"'),'manifest 1.344 vc345');
-ok(app.includes("APP_VERSION='1.344'"),'app.js 1.344');
+ok(man.includes('versionCode="346"')&&man.includes('versionName="1.345"'),'manifest 1.345 vc346');
+ok(app.includes("APP_VERSION='1.345'"),'app.js 1.345');
 console.log(`verify-fastopen-1344: ${pass}/${pass+fail}`);
 process.exit(fail?1:0);
