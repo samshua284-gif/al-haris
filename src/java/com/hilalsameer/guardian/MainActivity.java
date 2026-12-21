@@ -239,12 +239,16 @@ public class MainActivity extends Activity {
             if (Build.VERSION.SDK_INT >= 33) registerReceiver(dsReceiver, dsf, Context.RECEIVER_NOT_EXPORTED);
             else registerReceiver(dsReceiver, dsf);
         } catch (Exception ignored) {}
-        // 1.28: legacy Esri raster "roads" tiles are obsolete (vector engine now) — reclaim the space.
-        new Thread(() -> deleteRecursive(new File(getFilesDir(), "tiles/roads"))).start();
+        // 1.344: non-urgent startup work leaves the first-paint path.
+        // An armed SOS / pending all-clear still starts the watcher
+        // immediately — safety never waits for a frame.
         lm = (LocationManager) getSystemService(LOCATION_SERVICE);
-        if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
-            || checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED)
-            startWatcher();
+        boolean locGranted = checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+            || checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED;
+        if (locGranted && (G.armed(this) || G.safePending(this))) startWatcher();
+        else if (locGranted) web.postDelayed(() -> startWatcher(), 600);
+        web.postDelayed(() -> new Thread(() ->
+            deleteRecursive(new File(getFilesDir(), "tiles/roads"))).start(), 1500);
     }
 
     @Override public void onRequestPermissionsResult(int rc, String[] perms, int[] results) {
@@ -602,14 +606,19 @@ public class MainActivity extends Activity {
     private String directPress(boolean safe) {
         synchronized (dsLock) {
             if (dsActive) return "busy";
-            if (G.recipients(this).isEmpty()) return "norecip";
+            java.util.List<String> rcpts = G.recipients(this);
+            if (rcpts.isEmpty()) return "norecip";
+            // 1.344: stale-arm clear folded in here (was a separate
+            // disarmSilent bridge call only the SOS press made).
+            if (!safe) G.p(this).edit()
+                    .putBoolean("armed", false).putBoolean("safe_pending", false).apply();
             if (checkSelfPermission(Manifest.permission.SEND_SMS) != PackageManager.PERMISSION_GRANTED)
                 return "needperm";
             String text = G.fillTemplate(this, safe ? G.safeTemplate(this) : G.template(this));
             dsToken++;
             dsKind = safe ? "safe" : "sos";
             dsText = text;
-            dsRcpts = G.recipients(this);
+            dsRcpts = rcpts;
             dsAttempt = 1;
             dsRetryRcpts.clear();
             int n = dsRcpts.size();
@@ -1814,8 +1823,16 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface public void openLocationSettings() {
-            try { startActivity(new Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)); }
-            catch (Exception e) { startActivity(new Intent(Settings.ACTION_SETTINGS)); }
+            // 1.344: bridge calls land on a background thread; starting
+            // Settings from there queued behind the WebView. Post to the
+            // UI thread so the tap answers at once.
+            runOnUiThread(() -> {
+                try { startActivity(new Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)); }
+                catch (Exception e) {
+                    try { startActivity(new Intent(Settings.ACTION_SETTINGS)); }
+                    catch (Exception ignored) {}
+                }
+            });
         }
 
         @JavascriptInterface public String mapStats() {

@@ -1,5 +1,5 @@
 'use strict';
-/* 1.343 — Hilal: arrow+line late to green on straightening.
+/* 1.344 — Hilal: arrow+line late to green on straightening.
    Measured 1.342 walking (this harness, real updatePtr): correct
    from 30 deg 5.5 s to green, 20 deg 4.0 s, compass offset +18
    6.7 s; sitting already ~0.35 s (verify-rightdev-1323 harness).
@@ -17,9 +17,9 @@ const dir=process.argv[2]||'/home/hatch/workspace/guardian-app';
 const src=fs.readFileSync(dir+'/app.js','utf8');
 let pass=0,fail=0;
 function ok(n,c,x){if(c){pass++;console.log('PASS '+n)}else{fail++;console.log('FAIL '+n+(x!==undefined?' — '+x:''))}}
-ok('APP_VERSION 1.343',src.includes("const APP_VERSION='1.343';"));
+ok('APP_VERSION 1.344',src.includes("const APP_VERSION='1.344';"));
 try{const man=fs.readFileSync(dir+'/src/AndroidManifest.xml','utf8');
-  ok('manifest 1.343 vc344',man.includes('versionName="1.343"')&&man.includes('versionCode="344"'));}catch(e){ok('manifest 1.343 vc344',false)}
+  ok('manifest 1.344 vc345',man.includes('versionName="1.344"')&&man.includes('versionCode="345"'));}catch(e){ok('manifest 1.344 vc345',false)}
 ok('dashed line paint follows ptrGreen',src.includes("const green=(typeof ptrGreen!=='undefined'&&ptrGreen);")&&src.includes("rgba(61,255,122,.65)"));
 function extractFn(s,name){const i=s.indexOf('function '+name+'(');let d=0,k=s.indexOf('{',i),st=null;
  while(k<s.length){const c=s[k],n=s[k+1];

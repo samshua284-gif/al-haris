@@ -4,13 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>الحارس</title>
-<style>html,body{background:#0a1428}</style>
+<style>html,body{background:#0a1428}#bootVeil{position:fixed;inset:0;background:#0a1428;z-index:9999;display:flex;align-items:center;justify-content:center}#bootVeil i{width:34px;height:34px;border-radius:50%;border:3px solid rgba(232,184,75,.25);border-top-color:#e8b84b;animation:bvSpin .8s linear infinite}@keyframes bvSpin{to{transform:rotate(360deg)}}</style>
 <link rel="stylesheet" href="style.css">
 <!-- 1.288: maplibre-gl.css (65 KB, map page only) no longer blocks first paint; it loads in parallel and applies when ready, long before the map is opened. -->
 <link rel="stylesheet" href="maplibre-gl.css" media="print" onload="this.media='all'">
 <link rel="preload" as="script" href="app.js">
 </head>
 <body>
+<div id="bootVeil" aria-hidden="true"><i></i></div>
 
 <main id="page-home" class="page active">
   <header class="card brand">

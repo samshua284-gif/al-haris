@@ -1,5 +1,9 @@
 'use strict';
 const $=id=>document.getElementById(id);
+/* 1.344 (Hilal: open like Lawhati, but no word at the start): the
+   inline navy veil in index.html paints with the first frame — no
+   text on it — and leaves after the home page has painted. */
+requestAnimationFrame(()=>requestAnimationFrame(()=>{const v=$('bootVeil');if(v)v.remove()}));
 const GN=window.GN||null;
 let ART=window.ART||null; // 1.280: loaded after first paint (see loadArtSoon)
 const J=(s,d)=>{try{return JSON.parse(s)}catch(e){return d}};
@@ -97,7 +101,7 @@ function applyStaticLang(){
    1.143, so the exact-match walker missed it at every version bump and
    the footer never translated. The walker skips #appFooter (above) and
    footerPaint owns its text in both languages. */
-const APP_VERSION='1.343';
+const APP_VERSION='1.344';
 function footerPaint(){const f=$('appFooter');if(f)f.textContent=L('الحارس ','The Guardian ')+APP_VERSION+L(' — مشروع مجاني لكل إنسان، في كل بلد.',' — a free project for every human, in every country.')}
 function localizeStyle(st){
   if(uiLang!=='en'||!st)return st;
@@ -1307,8 +1311,10 @@ function pressDirect(kind){
   // The permission ask is a press of its own: the press after the
   // explanation calls the system request, nothing more.
   if(dsPermFor===kind){dsPermFor=null;GN&&GN.requestSmsPermission&&GN.requestSmsPermission();return}
-  // A stale arm from the retired bow is cleared silently, as since 1.59.
-  if(kind==='sos'&&state.armed&&GN&&GN.disarmSilent)GN.disarmSilent();
+  // 1.344: the stale-arm clear moved INTO native directPress — the SOS
+  // press used to make an extra synchronous bridge call (disarmSilent)
+  // the all-clear press never made, which is why it felt a little
+  // slower. Both presses now take the identical path.
   const st=GN?(kind==='safe'?GN.pressSafe():GN.pressSos()):'sendfail';
   if(st==='sending'){dsPermFor=null;dsSetBusy(true);dsArmWatchdog(kind);dsShow(L('جارٍ الإرسال…','Sending…'),null,null)}
   else if(st==='needperm'){dsPermFor=kind;dsShow(L('ليُرسل الحارس الرسالة بنفسه بإذنك يحتاج إذن «إرسال الرسائل». اضغط الزر نفسه مرة أخرى لطلب الإذن من النظام — وبعد منحه اضغط مرة أخيرة للإرسال.','For the Guardian to send the message itself with your permission it needs the "Send SMS" permission. Press the same button again to ask the system — after granting, press once more to send.'),null)}
@@ -2000,7 +2006,10 @@ requestAnimationFrame(caravanLoop);
 /* =========================================================
    END CAMEL CARAVAN 1.81
    ========================================================= */
-refresh();setInterval(refresh,2500);
+/* 1.344: first refresh (bridge reads + full home render) after first
+   paint, not on the startup path. */
+requestAnimationFrame(()=>requestAnimationFrame(()=>{try{refresh()}catch(e){}}));
+setInterval(refresh,2500);
 // 1.83 (Hilal: live sync with the network): the 2.5s loop only re-reads the
 // last snapshot, which can be up to 2 minutes old — pull a MODEM-fresh
 // measurement every 20s while the app is visible so the ladders breathe
@@ -4807,8 +4816,19 @@ function renderLocStatus(){
       :L('📍 الموقع يعمل، بانتظار أول قراءة…','📍 Location is on, waiting for the first reading…');
   }
 }
-$('btnLocSettings').onclick=()=>{if(GN&&GN.openLocationSettings)GN.openLocationSettings()};
-$('btnLocOn').onclick=()=>{if(GN&&GN.openLocationSettings)GN.openLocationSettings()};
+/* 1.344 (Hilal: opening Location settings feels heavy): fire on
+   pointerdown — the moment the finger lands, not after click
+   synthesis — with instant pressed feedback; a 1 s guard stops the
+   following click (or a double tap) opening Settings twice. */
+let _locSetAt=0;
+function openLocSettingsFast(btn){
+  const now=Date.now();if(now-_locSetAt<1000)return;_locSetAt=now;
+  if(btn){btn.style.opacity=.55;setTimeout(()=>{btn.style.opacity=''},600)}
+  if(GN&&GN.openLocationSettings)GN.openLocationSettings();
+}
+[$('btnLocSettings'),$('btnLocOn')].forEach(b=>{if(!b)return;
+  b.addEventListener('pointerdown',e=>{e.preventDefault();openLocSettingsFast(b)});
+  b.onclick=()=>openLocSettingsFast(b);});
 /* 1.241 (Hilal's order, 2026-12-16): foggy-yellow box beside
    «مسح كل الخرائط المنزّلة» hides the downloaded-packs list (display
    only — packs themselves untouched); pressing it again shows «إظهار»
