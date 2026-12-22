@@ -101,7 +101,7 @@ function applyStaticLang(){
    1.143, so the exact-match walker missed it at every version bump and
    the footer never translated. The walker skips #appFooter (above) and
    footerPaint owns its text in both languages. */
-const APP_VERSION='1.345';
+const APP_VERSION='1.346';
 function footerPaint(){const f=$('appFooter');if(f)f.textContent=L('الحارس ','The Guardian ')+APP_VERSION+L(' — مشروع مجاني لكل إنسان، في كل بلد.',' — a free project for every human, in every country.')}
 function localizeStyle(st){
   if(uiLang!=='en'||!st)return st;
@@ -2012,6 +2012,11 @@ requestAnimationFrame(caravanLoop);
 /* 1.344: first refresh (bridge reads + full home render) after first
    paint, not on the startup path. */
 requestAnimationFrame(()=>requestAnimationFrame(()=>{try{refresh()}catch(e){}}));
+/* 1.346: ask the modem for a fresh cell snapshot at open and repaint
+   when it lands, instead of waiting for the 20 s interval below —
+   the first snapshot can be the system's empty cache. */
+try{if(GN&&GN.refreshSignal)GN.refreshSignal()}catch(e){}
+setTimeout(()=>{try{refresh()}catch(e){}},800);
 setInterval(refresh,2500);
 // 1.83 (Hilal: live sync with the network): the 2.5s loop only re-reads the
 // last snapshot, which can be up to 2 minutes old — pull a MODEM-fresh

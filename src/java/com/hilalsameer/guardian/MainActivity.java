@@ -230,6 +230,12 @@ public class MainActivity extends Activity {
             }
         });
         web.addJavascriptInterface(new Bridge(), "GN");
+        // 1.346 (Hilal's video: signal meter slow to respond at open):
+        // start the live cell listener and ask the modem for a fresh
+        // snapshot BEFORE the page loads, so the first meter paint
+        // already has a real reading instead of the empty cache.
+        G.ensureLiveCells(this);
+        G.requestFreshCells(this);
         setContentView(web);
         web.loadUrl("https://app.local/index.html");
         requestPerms(); // 1.288: after load starts, not before the WebView exists

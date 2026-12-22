@@ -367,8 +367,53 @@
      until app.js has translated, so no Arabic flash. Fallback timer
      loads app.js even if rAF never fires. -->
 <script>
-(function(){var done=false;function go(){if(done)return;done=true;
+(function(){var done=false;
+function paintMeter(){try{
+  if(!window.GN||!GN.getSignal)return;
+  var sig=JSON.parse(GN.getSignal()||'{}');
   var en=false;try{en=localStorage.getItem('uiLang')==='en'}catch(e){}
+  function L(a,b){return en?b:a}
+  function lvl(t,d){if(t==='gsm')return d>=-77?4:d>=-87?3:d>=-97?2:d>=-107?1:0;
+    if(t==='wcdma')return d>=-85?4:d>=-95?3:d>=-105?2:d>=-115?1:0;
+    return d>=-95?4:d>=-105?3:d>=-115?2:d>=-127?1:0}
+  function has(o){return o&&typeof o.level==='number'}
+  function gauge(barsId,dbmId,labId,obj,otherHas,otherName,tech){
+    var bars=document.getElementById(barsId);if(!bars)return;
+    if(!bars.children.length)for(var i=0;i<5;i++){var b=document.createElement('i');b.style.height=(7+i*5.5)+'px';bars.appendChild(b)}
+    var ok=obj&&typeof obj.dbm==='number',lv=ok?lvl(tech,obj.dbm):-1;
+    for(var j=0;j<bars.children.length;j++)bars.children[j].className=ok&&j<lv+1?'on':'';
+    document.getElementById(dbmId).textContent=ok?(obj.dbm+' dBm'):'—';
+    document.getElementById(labId).textContent=ok?[L('شبه معدوم','Almost none'),L('ضعيف','Weak'),L('متوسط','Medium'),L('جيد','Good'),L('ممتاز','Excellent')][lv]
+      :(otherHas?L('هاتفك على '+otherName+' الآن','Your phone is on '+otherName+' now'):L('لا قياس الآن','No reading yet'))}
+  var modern=has(sig.lte)?sig.lte:(has(sig.nr)?sig.nr:(has(sig.wcdma)?sig.wcdma:{}));
+  var tech=has(sig.lte)?'lte':(has(sig.nr)?'nr':(has(sig.wcdma)?'wcdma':'lte'));
+  var gn=document.getElementById('gnameModern');
+  if(gn)gn.textContent=has(sig.nr)?'5G':(has(sig.lte)?'4G':(has(sig.wcdma)?'3G':'4G/5G'));
+  gauge('bars4','dbm4','lab4',modern,has(sig.gsm),'2G',tech);
+  gauge('bars2','dbm2','lab2',sig.gsm,has(modern),L('شبكة حديثة','a modern network'),'gsm');
+  var fresh='';var sec=sig.freshSec;
+  if(typeof sec==='number'&&sec>=0)fresh=sec<=30?L(' • قياس فوري قبل '+sec+' ث',' • live reading '+sec+'s ago')
+    :(sec<120?L(' • آخر قياس قبل '+sec+' ث',' • last reading '+sec+'s ago')
+    :L(' • آخر قياس قبل '+Math.round(sec/60)+' د',' • last reading '+Math.round(sec/60)+' min ago'));
+  var bat=(typeof sig.battery==='number'&&sig.battery>=0)?(L(' • البطارية ',' • battery ')+sig.battery+'%'):'';
+  var ns=document.getElementById('netState');
+  if(ns)ns.textContent=sig.airplane?(L('✈ وضع الطيران مفعّل — الإشارات مطفأة الآن','✈ Airplane mode is on — the radios are off now')+bat)
+    :((sig.carrier?(L('المشغّل: ','Carrier: ')+sig.carrier+' • '):'')
+    +(sig.service?L('الخدمة متاحة الآن ✓','Service available now ✓'):L('لا خدمة الآن — الحارس يراقب','No service now — the Guardian is watching'))
+    +(sig.camp?(L(' • مخيّم الآن على ',' • camped now on ')+sig.camp):'')+bat+fresh);
+  var lo=document.getElementById('sigLocOff');if(lo)lo.classList.toggle('hidden',sig.locOn!==false);
+}catch(e){}}
+function go(){if(done)return;done=true;
+  var en=false;try{en=localStorage.getItem('uiLang')==='en'}catch(e){}
+  /* 1.346 (Hilal's video: the signal meter sat empty — «—» / «…» —
+     for over a second after the home page appeared): the meter was
+     first painted by refresh() inside app.js, so it waited for the
+     whole 307 KB script to load, parse and run its top-level wiring
+     before showing anything. The meter now paints HERE, from the
+     same native snapshot and the same ladder/labels refresh() uses,
+     before app.js even starts loading; refresh() then repaints it
+     identically and keeps it live every 2.5 s as before. */
+  paintMeter();
   if(!en){var v=document.getElementById('bootVeil');if(v)v.remove()}
   var sc=document.createElement('script');sc.src='app.js';document.body.appendChild(sc)}
 requestAnimationFrame(function(){requestAnimationFrame(go)});
