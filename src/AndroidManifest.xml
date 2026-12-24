@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.hilalsameer.guardian"
-    android:versionCode="348"
-    android:versionName="1.347">
+    android:versionCode="349"
+    android:versionName="1.348">
 
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="34" />
 
