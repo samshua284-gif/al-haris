@@ -328,7 +328,7 @@ public class MainActivity extends Activity {
                 if (lastGameAz >= 0) { float d = Math.abs(az - lastGameAz); if (d > 180) d = 360 - d; if (d < 0.5f) return; }
                 lastGameAz = az;
             } else {
-                if (lastAz >= 0) { float d = Math.abs(az - lastAz); if (d > 180) d = 360 - d; if (d < 1f) return; }
+                if (lastAz >= 0) { float d = Math.abs(az - lastAz); if (d > 180) d = 360 - d; if (d < 0.5f) return; } // 1.347: push every 0.5 deg like game az, colour/map answer sooner
                 lastAz = az;
             }
             if (web == null) return;
