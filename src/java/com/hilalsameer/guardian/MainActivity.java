@@ -16,7 +16,6 @@ import android.content.Context;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
-import android.hardware.GeomagneticField;
 import android.hardware.Sensor;
 import android.hardware.SensorEvent;
 import android.hardware.SensorEventListener;
@@ -303,36 +302,6 @@ public class MainActivity extends Activity {
     private Sensor gameSensor; /* 1.307: game rotation vector (no magnetometer) — relative-rotation witness */
     private float lastAz = -1f;
     private float lastGameAz = -1f;
-    /* 1.351 (Hilal: Guardian does not give the correct direction, it
-       deviates slightly from the pin's place). The rotation-vector
-       azimuth is referenced to MAGNETIC north, while the pin bearing
-       and the map are TRUE north — the difference (declination,
-       about a degree in Oman, more elsewhere) was never corrected,
-       so every front-based direction sat that far off the pin.
-       GeomagneticField (WMM, on-device, offline) gives the local
-       declination from the last fix; cached and recomputed when the
-       fix moves ~10 km or an hour passes. No fix yet: 0, as before.
-       The game azimuth is relative-only and never corrected. */
-    private float declDeg = 0f;
-    private double declLat = 999, declLng = 999;
-    private long declTs = 0;
-    private float declination() {
-        try {
-            Location l = G.lastFix(this);
-            if (l == null) return declDeg;
-            long now = System.currentTimeMillis();
-            double dLat = l.getLatitude() - declLat, dLng = l.getLongitude() - declLng;
-            if (declTs == 0 || now - declTs > 3600000L
-                    || dLat * dLat + dLng * dLng > 0.01) {
-                GeomagneticField gf = new GeomagneticField(
-                    (float) l.getLatitude(), (float) l.getLongitude(),
-                    (float) l.getAltitude(), now);
-                declDeg = gf.getDeclination();
-                declLat = l.getLatitude(); declLng = l.getLongitude(); declTs = now;
-            }
-        } catch (Exception ignored) {}
-        return declDeg;
-    }
     private final float[] rotMat = new float[9];
     private final float[] remapped = new float[9];
     private final float[] orient = new float[3];
@@ -353,15 +322,13 @@ public class MainActivity extends Activity {
                 SensorManager.getOrientation(remapped, orient);
                 az = (float) Math.toDegrees(orient[0]);
             }
-            boolean isGame = e.sensor.getType() == Sensor.TYPE_GAME_ROTATION_VECTOR;
-            if (!isGame) az += declination(); /* 1.351: magnetic -> true north, same frame as the pin bearing */
             if (az < 0) az += 360f;
-            if (az >= 360f) az -= 360f;
+            boolean isGame = e.sensor.getType() == Sensor.TYPE_GAME_ROTATION_VECTOR;
             if (isGame) {
-                if (lastGameAz >= 0) { float d = Math.abs(az - lastGameAz); if (d > 180) d = 360 - d; if (d < 0.25f) return; }
+                if (lastGameAz >= 0) { float d = Math.abs(az - lastGameAz); if (d > 180) d = 360 - d; if (d < 0.5f) return; }
                 lastGameAz = az;
             } else {
-                if (lastAz >= 0) { float d = Math.abs(az - lastAz); if (d > 180) d = 360 - d; if (d < 0.25f) return; } /* 1.351: push every 0.25 deg (was 0.5) — the held value could sit half a degree off his front */
+                if (lastAz >= 0) { float d = Math.abs(az - lastAz); if (d > 180) d = 360 - d; if (d < 0.5f) return; } // 1.347: push every 0.5 deg like game az, colour/map answer sooner
                 lastAz = az;
             }
             if (web == null) return;
