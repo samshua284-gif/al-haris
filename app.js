@@ -101,7 +101,7 @@ function applyStaticLang(){
    1.143, so the exact-match walker missed it at every version bump and
    the footer never translated. The walker skips #appFooter (above) and
    footerPaint owns its text in both languages. */
-const APP_VERSION='1.350';
+const APP_VERSION='1.351';
 function footerPaint(){const f=$('appFooter');if(f)f.textContent=L('الحارس ','The Guardian ')+APP_VERSION+L(' — مشروع مجاني لكل إنسان، في كل بلد.',' — a free project for every human, in every country.')}
 function localizeStyle(st){
   if(uiLang!=='en'||!st)return st;
@@ -592,8 +592,11 @@ function scheduleAzRender(){
    behaviour, nothing worse. */
 /*1307 gate start*/
 let gameAz=null,gameAzTs=0,headAnchor=null,gameAnchor=null,gatedHeading=null,headStableVal=null,headStableSince=0,gameStableVal=null,gameStableSince=0;
+let gateDiffVal=null,gateDiffSince=0,gateGameTravel=0,gatePrevGame=null; /* 1.351 stable-offset re-anchor (below) */
 function signedDiff(a,b){return ((a-b+540)%360)-180}
 window.__onGameAz=g=>{if(!isFinite(g))return;const now=Date.now();
+  if(gatePrevGame!=null&&gateDiffVal!=null)gateGameTravel+=Math.abs(signedDiff(+g,gatePrevGame));
+  gatePrevGame=+g;
   if(gameAzTs&&now-gameAzTs>3000&&gatedHeading!=null){headAnchor=gatedHeading;gameAnchor=+g;headStableVal=null}
   if(gameStableVal==null||Math.abs(signedDiff(+g,gameStableVal))>2){gameStableVal=+g;gameStableSince=now}
   gameAz=+g;gameAzTs=now;
@@ -605,7 +608,7 @@ window.__onAz=a=>{if(!isFinite(a))return;const now=Date.now();let use=+a;
       const allowed=headAnchor+signedDiff(gameAz,gameAnchor);
       const diff=signedDiff(use,allowed);
       if(headStableVal==null||Math.abs(signedDiff(use,headStableVal))>2){headStableVal=use;headStableSince=now}
-      if(Math.abs(diff)<=4){gatedHeading=use; /* 1.347: magnetic slew cap 6->4 deg */
+      if(Math.abs(diff)<=4){gatedHeading=use;gateDiffVal=null;gateGameTravel=0; /* 1.347: magnetic slew cap 6->4 deg */
         if(Math.abs(diff)<=3&&now-headStableSince>=1500){headAnchor=use;gameAnchor=gameAz}}
       /* 1.308 (Hilal: sitting/walking lost, map does not head
          with the pin — yellow slanted line at 505 m). If the
@@ -619,8 +622,27 @@ window.__onAz=a=>{if(!isFinite(a))return;const now=Date.now();let use=+a;
          so the map heads with the pin again. A slewing compass
          or a turning phone resets a stability clock and the
          1.307 cap rules exactly as before. */
-      else if(now-headStableSince>=4500&&now-gameStableSince>=4500){headAnchor=use;gameAnchor=gameAz;gatedHeading=use}
-      else gatedHeading=(allowed+4*Math.sign(diff)+360)%360;
+      else if(now-headStableSince>=4500&&now-gameStableSince>=4500){headAnchor=use;gameAnchor=gameAz;gatedHeading=use;gateDiffVal=null;gateGameTravel=0}
+      /* 1.351 (Hilal: direction deviates slightly from the pin's
+         place). The cap above can itself hold a persistent slight
+         error: if the compass fusion legitimately recalibrates a
+         few degrees (diff settles at e.g. +7), gatedHeading sits at
+         allowed+4 — 3 deg off his true front — for the whole walk,
+         because the both-stable re-anchor needs the game azimuth
+         still 4.5 s and walking swing never lets it be still.
+         Measured in trace: +7 stable offset while walking held a
+         3 deg error indefinitely. Fix: a diff stable within 1 deg
+         for 3 s WHILE the game witness truly travelled >=20 deg
+         (walking/turning — witnesses agree on the rotation, only
+         the absolute offset moved) re-anchors to the compass.
+         A magnetic slew with the phone still travels the game
+         witness ~0, so the 1.307 cap protects exactly as before;
+         a slewing (unstable) diff resets the clock. */
+      else if(gateDiffVal!=null&&Math.abs(diff-gateDiffVal)<=1&&
+              now-gateDiffSince>=3000&&gateGameTravel>=20){
+        headAnchor=use;gameAnchor=gameAz;gatedHeading=use;gateDiffVal=null;gateGameTravel=0}
+      else{gatedHeading=(allowed+4*Math.sign(diff)+360)%360;
+        if(gateDiffVal==null||Math.abs(diff-gateDiffVal)>1){gateDiffVal=diff;gateDiffSince=now;gateGameTravel=0}}
       use=gatedHeading;
     }
   }else gatedHeading=use;
@@ -703,7 +725,7 @@ function applyHeadingUp(){if(!headingUp||!mapObj)return;
      and the band to 3 deg, symmetric right/left. Straight
      (green), sitting (1.276 freeze) and no-target follow keep
      tau 1.0 exactly as before. */
-  let tauSm=phoneFront?((typeof dispWalking!=='undefined'&&dispWalking)?0.6:0.07):1.0 /* 1.349 (Hilal: map rotation response slow heading to pin and deviating; make it coordinated with phone front): sitting front tau 0.15->0.07, walking front tau stays 0.6 (swing input) — desired follows his front at once; swing still cannot rotate map (blend+gate below) */; /* 1.347: walking front tau 0.9->0.6 (desired walking is true travel deviation below, so swing cannot chase) */ /* 1.323: sitting tau 0.35->0.2 (see judge note in updatePtr); walking 0.9 untouched */ /* 1.306: ONE stable phone-front rule, no sitting restriction: tau 0.9 damps compass swing (54-96 deg in his walking video) while a sustained turn still rotates the map. 1.322 (Hilal sitting: direction good, but deviating right the map response/rotation is a little slow): sitting there is no walking swing to damp, so the front smoothing quickens to tau 0.35 only while not walking; walking keeps tau 0.9 exactly as the good 1.312. Same rule, same desired bearing, only the lag differs. Measured: sitting 30 deg turn reaches 90% in 0.48 s (was: never, stopping at 26.9), walking swing travel identical. */
+  let tauSm=phoneFront?((typeof dispWalking!=='undefined'&&dispWalking)?0.4:0.07):1.0 /* 1.351 walking front tau 0.6->0.4: desired lagged his true front through a sustained turn (blend gate still keeps swing off the map) */ /* 1.349 (Hilal: map rotation response slow heading to pin and deviating; make it coordinated with phone front): sitting front tau 0.15->0.07, walking front tau stays 0.6 (swing input) — desired follows his front at once; swing still cannot rotate map (blend+gate below) */; /* 1.347: walking front tau 0.9->0.6 (desired walking is true travel deviation below, so swing cannot chase) */ /* 1.323: sitting tau 0.35->0.2 (see judge note in updatePtr); walking 0.9 untouched */ /* 1.306: ONE stable phone-front rule, no sitting restriction: tau 0.9 damps compass swing (54-96 deg in his walking video) while a sustained turn still rotates the map. 1.322 (Hilal sitting: direction good, but deviating right the map response/rotation is a little slow): sitting there is no walking swing to damp, so the front smoothing quickens to tau 0.35 only while not walking; walking keeps tau 0.9 exactly as the good 1.312. Same rule, same desired bearing, only the lag differs. Measured: sitting 30 deg turn reaches 90% in 0.48 s (was: never, stopping at 26.9), walking swing travel identical. */
   if(!phoneFront&&navTarget&&typeof ptrGreen!=='undefined'&&!ptrGreen&&
     typeof dispWalking!=='undefined'&&dispWalking){
     /* Fast only while the turn continues the same way; a
@@ -814,7 +836,7 @@ function applyHeadingUp(){if(!headingUp||!mapObj)return;
         applyHeadingUp._tbSm=tb;applyHeadingUp._tbKey=key;applyHeadingUp._tbTs=now}
       const dtTb=Math.min(0.5,Math.max(0.001,(now-(applyHeadingUp._tbTs||now))/1000));
       applyHeadingUp._tbTs=now;
-      const tauTb=dd<12?0.9:(dd<25?0.5:(dd<60?0.4:0.3)); /* 1.267: slower smoothing very near, against GPS wander */
+      const tauTb=dd<12?0.45:(dd<25?0.3:(dd<60?0.25:0.2)); /* 1.351: near pin-bearing smoothing halved — dispLoc already glides, the extra lag held desired off the pin's true direction while moving near; 1.267 slower very near vs wander kept in proportion */
       applyHeadingUp._tbSm=(applyHeadingUp._tbSm+
         (((tb-applyHeadingUp._tbSm+540)%360)-180)*(1-Math.exp(-dtTb/tauTb))+360)%360;
       band=dd<12?Math.min(6,Math.max(3,Math.atan2(Math.max(acc,4),dd)*180/Math.PI/4))
@@ -873,10 +895,17 @@ function applyHeadingUp(){if(!headingUp||!mapObj)return;
      }}
     if(typeof ptrGreen!=='undefined'&&ptrGreen){
       const gloc=(typeof dispLoc!=='undefined'&&dispLoc)?dispLoc:myLoc;
-      desired=(typeof ptrLockBrg!=='undefined'&&ptrLockBrg!=null)?ptrLockBrg
-        :(near&&applyHeadingUp._tbSm!=null?applyHeadingUp._tbSm
+      /* 1.351: desired is the pin bearing from the displayed dot
+         itself (smoothed near), never the corridor anchor bearing:
+         the anchor sits up to 1.5 m lateral off his path, so its
+         bearing differed from the true pin direction by up to
+         ~1-3 deg at near/mid range — map/arrow/line settled that
+         far off the pin's place. The corridor still holds the
+         green colour (1.302); only the aim is exact. Stop band
+         0.15: the glide no longer stops up to 0.4 deg short. */
+      desired=(near&&applyHeadingUp._tbSm!=null?applyHeadingUp._tbSm
         :brg(gloc.lat,gloc.lng,navTarget.lat,navTarget.lng));
-      band=near?band:((typeof dispWalking!=='undefined'&&dispWalking)?0.4:0.25);proof=0;rate=90 /* 1.348 green stop band walking 0.8->0.4, sitting 0.6->0.25: map/arrow/line settle closer to true pin-up */; /* 1.347 walking green band 1.2->0.8 */ /* 1.323 (Hilal: more arrow/line accuracy toward the pin): sitting green stop band 1.2->0.6 deg so map/arrow/line settle closer to true pin-up; walking band untouched */
+      band=0.15;proof=0;rate=90 /* 1.348 green stop band walking 0.8->0.4, sitting 0.6->0.25: map/arrow/line settle closer to true pin-up */; /* 1.347 walking green band 1.2->0.8 */ /* 1.323 (Hilal: more arrow/line accuracy toward the pin): sitting green stop band 1.2->0.6 deg so map/arrow/line settle closer to true pin-up; walking band untouched */
     }else{const _mp=document.getElementById('mePtr');
       /* 1.323 accuracy: sitting, correct the desired bearing by
          the aligned baseline (compass offset learned while
@@ -895,8 +924,7 @@ function applyHeadingUp(){if(!headingUp||!mapObj)return;
          above is deviation 0, map fixed on the pin path. */
       const _walkingNow=(typeof dispWalking!=='undefined'&&dispWalking)||(_mp&&_mp._corrWalkTs&&now-_mp._corrWalkTs<4000);
       const _front=smHeading-((!_walkingNow&&_mp&&_mp._fyBase!=null)?_mp._fyBase:0);
-      const _pinBase=(typeof ptrLockBrg!=='undefined'&&ptrLockBrg!=null)?ptrLockBrg
-        :(near&&applyHeadingUp._tbSm!=null?applyHeadingUp._tbSm
+      const _pinBase=(near&&applyHeadingUp._tbSm!=null?applyHeadingUp._tbSm /* 1.351: exact pin bearing, not corridor anchor (see green above) */
         :brg(((typeof dispLoc!=='undefined'&&dispLoc)?dispLoc:myLoc).lat,((typeof dispLoc!=='undefined'&&dispLoc)?dispLoc:myLoc).lng,navTarget.lat,navTarget.lng));
       /* 1.347 (Hilal: direction to the pin unstable, deviates
          right/left then returns, maybe map rotation; sometimes
@@ -958,7 +986,7 @@ function applyHeadingUp(){if(!headingUp||!mapObj)return;
           desired=_pinBase+applyHeadingUp._rotDevSm;
         }
       }else desired=_pinBase+(((_front-_pinBase+540)%360)-180);
-      band=_walkingNow?0.75:0.25;proof=0;rate=90 /* 1.348 yellow stop band walking 1.5->0.75, sitting 0.6->0.25 */} /* 1.323: sitting deviated band 1.5->0.6 deg (arrow/line settle on the true deviation, not 1.5 deg short) and no second proof sitting — the colour judge already proved the deviation, a further 250 ms only delayed the map; walking band 3 + proof 600 exactly as 1.312 */ /* 1.308: fast-yellow hold is already sustained proof — map rotates at once, no second 600 ms wait */ /* 1.322: sitting deviated, stop band 3 -> 1.5 deg (the glide stopped a full 3 deg short, the unfinished tail he felt) and proof 600 -> 250 ms; walking keeps band 3 + proof 600 exactly as 1.312, symmetric right/left */ /* 1.306 stable literal phone front, deviated only since 1.308 */
+      band=0.15;proof=0;rate=90 /* 1.351 yellow stop band 0.75/0.25->0.15: glide stopped up to ~0.6 deg short of the true deviation */ /* 1.348 yellow stop band walking 1.5->0.75, sitting 0.6->0.25 */} /* 1.323: sitting deviated band 1.5->0.6 deg (arrow/line settle on the true deviation, not 1.5 deg short) and no second proof sitting — the colour judge already proved the deviation, a further 250 ms only delayed the map; walking band 3 + proof 600 exactly as 1.312 */ /* 1.308: fast-yellow hold is already sustained proof — map rotates at once, no second 600 ms wait */ /* 1.322: sitting deviated, stop band 3 -> 1.5 deg (the glide stopped a full 3 deg short, the unfinished tail he felt) and proof 600 -> 250 ms; walking keeps band 3 + proof 600 exactly as 1.312, symmetric right/left */ /* 1.306 stable literal phone front, deviated only since 1.308 */
   }
   if(mapObj.getBearing)lastBearingApplied=mapObj.getBearing(); /* 1.306: judge from the map's ACTUAL bearing, never a stale/frozen applied value */
   const err=((desired-lastBearingApplied+540)%360)-180;
