@@ -101,7 +101,7 @@ function applyStaticLang(){
    1.143, so the exact-match walker missed it at every version bump and
    the footer never translated. The walker skips #appFooter (above) and
    footerPaint owns its text in both languages. */
-const APP_VERSION='1.349';
+const APP_VERSION='1.350';
 function footerPaint(){const f=$('appFooter');if(f)f.textContent=L('الحارس ','The Guardian ')+APP_VERSION+L(' — مشروع مجاني لكل إنسان، في كل بلد.',' — a free project for every human, in every country.')}
 function localizeStyle(st){
   if(uiLang!=='en'||!st)return st;
@@ -541,7 +541,18 @@ function scheduleAzRender(){
      (the latest heading is kept; one render runs at gesture end);
      on the map page only the compass/bearing/pointer paint, off it
      only the home arrow. */
-  if((typeof mapGesturing!=='undefined'&&mapGesturing)||(typeof mapObj!=='undefined'&&mapObj&&mapObj.isZooming&&mapObj.isZooming())){azDeferred=true;return}
+  /* 1.350 (Hilal: map zoom levels are the cause of arrow/line
+     instability sometimes; fix it). Proven in code: 1.267 deferred
+     EVERY azimuth paint while gesturing/zooming, so at any zoom
+     level change (pinch, +/- buttons, flyTo zoom) the judge, arrow
+     colour/aim and line froze for the whole zoom, then jumped in
+     one frame at zoomend — and a pinch-rotate changed the map
+     bearing under a frozen arrow. Now the map page paints live
+     during zoom (judge -> arrow -> line against the ACTUAL map
+     bearing); only the bearing WRITE still waits (1.265: setBearing
+     cancels the zoom). Off the map page paints still defer. */
+  const _zoomingNow=()=>(typeof mapGesturing!=='undefined'&&mapGesturing)||(typeof mapObj!=='undefined'&&mapObj&&mapObj.isZooming&&mapObj.isZooming());
+  if(_zoomingNow()&&!(typeof curPage!=='undefined'&&curPage==='map')){azDeferred=true;return}
   if(azRenderPending)return;
   const paint=()=>{azRenderPending=false;
     /* 1.277 (Hilal's addition: the dashed line does not appear in
@@ -553,7 +564,7 @@ function scheduleAzRender(){
        line renders here too; renderNavLine itself is signature-
        gated and uploads geometry only on a real change, so this
        costs nothing per frame. */
-    if(typeof curPage!=='undefined'&&curPage==='map'){renderCompass();updatePtr();applyHeadingUp();updatePtr();renderNavLine()} /* 1.347: judge first, then map, then arrow re-aims same frame — colour/desired never a frame stale */
+    if(typeof curPage!=='undefined'&&curPage==='map'){renderCompass();updatePtr();if(!_zoomingNow())applyHeadingUp();updatePtr();renderNavLine()} /* 1.347: judge first, then map, then arrow re-aims same frame — colour/desired never a frame stale; 1.350: during zoom the bearing write alone waits, judge/arrow/line stay live */
     else{renderArrow();renderHomeArrow()}};
   if(typeof requestAnimationFrame!=='function'){paint();return}
   azRenderPending=true;
@@ -716,7 +727,11 @@ function applyHeadingUp(){if(!headingUp||!mapObj)return;
      cancels the zoom animation/gesture (the zoom hang). Retry on
      the next frame; the gesture-end handlers also re-apply. */
   if((typeof mapGesturing!=='undefined'&&mapGesturing)||(mapObj.isZooming&&mapObj.isZooming())){
-    applyHeadingUp._ts=now;bearingAnimN=0;bearingRetry();return}
+    /* 1.350: no bearingRetry spin during zoom — it re-ran this whole
+       function every frame against the zoom animation (frame
+       starvation, the zoom hang returning as a snap at the end).
+       The move/zoom/rotate-end handler resyncs once, in order. */
+    applyHeadingUp._ts=now;bearingAnimN=0;azDeferred=true;return}
   if(lastBearingApplied==null){lastBearingApplied=raw;applyHeadingUp._tbSm=null;applyHeadingUp._tbKey='';applyHeadingUp._ts=0;try{if(mapObj.setBearing)mapObj.setBearing(raw);else mapObj.easeTo({bearing:raw,duration:150})}catch(e){}if(typeof updatePtr==='function')updatePtr();return} /* 1.306: no ease lag leaving arrow on a stale bearing */
   /* 1.262 (Hilal's field report): near the pin the map did not rotate
      with the arrow to the arrow/pin direction smoothly. Causes: the
@@ -2289,8 +2304,8 @@ function openMapAt(lat,lng,kind){
       if(myLoc&&hav(myLoc.lat,myLoc.lng,lat,lng)>400){
         let cam=null;
         try{cam=mapObj.cameraForBounds([[myLoc.lng,myLoc.lat],[lng,lat]],{padding:110,maxZoom:14})}catch(e){}
-        if(cam&&cam.center)mapObj.flyTo({center:cam.center,zoom:Math.min(cam.zoom,14)});
-        else mapObj.flyTo({center:[lng,lat],zoom:14});
+        if(cam&&cam.center)mapObj.flyTo({center:cam.center,zoom:Math.min(cam.zoom,14),bearing:mapObj.getBearing()}); /* 1.350: zoom flight keeps the live bearing — arrow/line never rotate from a zoom change */
+        else mapObj.flyTo({center:[lng,lat],zoom:14,bearing:mapObj.getBearing()});
         /* 1.192: verify + repaint the moment the flight ends (moveend),
            with a 900 ms fallback timer. 1.191 waited a flat 1800 ms —
            when the first flight settled unpainted on this WebView, that
@@ -2301,13 +2316,13 @@ function openMapAt(lat,lng,kind){
           if(!mapObj||curPage!=='map')return;
           let inside=false;
           try{inside=mapObj.getBounds().contains([lng,lat])}catch(e){}
-          if(!inside){try{mapObj.flyTo({center:[lng,lat],zoom:14})}catch(e){}}
+          if(!inside){try{mapObj.flyTo({center:[lng,lat],zoom:14,bearing:mapObj.getBearing()})}catch(e){}}
           try{mapObj.triggerRepaint()}catch(e){}
         };
         try{mapObj.once('moveend',verify)}catch(e){}
         setTimeout(verify,900);
       }
-      else mapObj.flyTo({center:[lng,lat],zoom:Math.max(mapObj.getZoom(),14)});
+      else mapObj.flyTo({center:[lng,lat],zoom:Math.max(mapObj.getZoom(),14),bearing:mapObj.getBearing()});
       updateNav();renderCompass();healMapSoon();}
     else if(n>72&&iv)clearInterval(iv);
   };
@@ -2536,13 +2551,25 @@ function initMap(){
       mapObj.on('load',()=>{mapStyleOk=true;renderMapPlaces();renderMapUser()});
       mapObj.once('idle',()=>{warmSatTiles()}); /* 1.297 */
       mapObj.on('style.load',()=>{updateNav();renderMapUser();try{mapObj.once('idle',()=>{warmSatTiles()})}catch(e){}}); /* 1.297 re-warm */
-      mapObj.on('rotate',()=>{if(!mapGesturing){rotDart();updatePtr()}});
+      /* 1.350: arrow re-aims on EVERY rotate, gesturing or not —
+         pinch-rotate/zoom turned the map under a frozen arrow,
+         then it snapped at gesture end. Zoom frames coalesce
+         through scheduleAzRender (judge/arrow/line live, bearing
+         write still never fights the zoom). */
+      mapObj.on('rotate',()=>{rotDart();updatePtr();renderNavLine()});
+      mapObj.on('zoom',()=>{scheduleAzRender()});
       /* 1.265: track real user gestures (originalEvent) so heading-up
          bearing writes never fight pinch zoom/pan/rotate. */
       ['movestart','zoomstart','rotatestart'].forEach(ev=>mapObj.on(ev,e=>{if(e&&e.originalEvent)mapGesturing=true}));
       ['moveend','zoomend','rotateend'].forEach(ev=>mapObj.on(ev,()=>{
-        if(mapGesturing){mapGesturing=false;azDeferred=false;renderMapUser();scheduleAzRender();applyHeadingUp()}
-        else if(azDeferred&&!(mapObj.isZooming&&mapObj.isZooming())){azDeferred=false;scheduleAzRender()}}));
+        /* 1.350: one ordered resync at every zoom/gesture end —
+           judge first, then map bearing, then arrow+line same
+           frame — whether the zoom was a pinch, the +/- buttons
+           or a flyTo zoom (programmatic zooms never set
+           mapGesturing, so they used to skip the bearing resync). */
+        if(mapGesturing)mapGesturing=false;
+        if(azDeferred&&!(mapObj.isZooming&&mapObj.isZooming())){
+          azDeferred=false;updatePtr();applyHeadingUp();updatePtr();renderMapUser();renderNavLine();scheduleAzRender()}}));
       // (1.100: the TEMP DIAGNOSTIC error box from the 1.81 blank-band
       // hunt was removed for good at Hilal's order — the hunt is over.)
 
@@ -2846,7 +2873,12 @@ function noteDispLoc(l){
        every 300 ms, or on arrival — GPS wander kept this rAF loop
        rendering marker+halo+bearing every frame forever, starving
        zoom gestures on his phone. */
-    if(mapObj&&mapUserMarker&&!(typeof mapGesturing!=='undefined'&&mapGesturing)&&!(mapObj.isZooming&&mapObj.isZooming())){
+    /* 1.350: dot + line endpoint stay live during zoom too (same
+       >=0.25 m / 300 ms throttle); freezing them for the whole zoom
+       then jumping to the glided position was the other half of
+       the zoom-level instability. applyHeadingUp still never
+       writes the bearing mid-zoom. */
+    if(mapObj&&mapUserMarker){
       const lr=noteDispLoc._lr;
       const moved=!lr||hav(lr.lat,lr.lng,dispLoc.lat,dispLoc.lng)>=0.25;
       if(done||moved||now-(noteDispLoc._lrTs||0)>=300){
@@ -4254,7 +4286,7 @@ function previewPack(pk){
         if(cam&&isFinite(cam.zoom))zoom=Math.max(7,Math.min(14,cam.zoom));
       }catch(e){}
       showPackPreviewDot(pk.lat,pk.lng);
-      try{mapObj.flyTo({center:[pk.lng,pk.lat],zoom:zoom})}catch(e){}
+      try{mapObj.flyTo({center:[pk.lng,pk.lat],zoom:zoom,bearing:mapObj.getBearing()})}catch(e){} /* 1.350 bearing kept across zoom flight */
       try{mapObj.once('moveend',()=>{try{mapObj.triggerRepaint()}catch(e){}})}catch(e){}
       healMapSoon();
     }
@@ -4645,7 +4677,7 @@ $('btnHeadingUp').onclick=()=>{headingUp=!headingUp;$('btnHeadingUp').classList.
 $('btnMyLoc').onclick=()=>{
   hidePackPreviewDot(); // 1.232: returning to my place ends the pack preview dot
   if(!myLoc){if(GN&&GN.requestLocation)GN.requestLocation();alert(L('لا إشارة GPS بعد: امنح التطبيق إذن الموقع وفعّل GPS ثم انتظر ثوانٍ.','No GPS signal yet: grant the app location permission, turn on GPS, then wait a few seconds.'));return}
-  if(mapObj)mapObj.flyTo({center:[myLoc.lng,myLoc.lat],zoom:Math.max(mapObj.getZoom(),12)});
+  if(mapObj)mapObj.flyTo({center:[myLoc.lng,myLoc.lat],zoom:Math.max(mapObj.getZoom(),12),bearing:mapObj.getBearing()}); /* 1.350 bearing kept across zoom flight */
 };
 let mapFs=false;
 $('btnFullMap').onclick=()=>{
