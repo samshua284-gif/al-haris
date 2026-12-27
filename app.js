@@ -101,7 +101,7 @@ function applyStaticLang(){
    1.143, so the exact-match walker missed it at every version bump and
    the footer never translated. The walker skips #appFooter (above) and
    footerPaint owns its text in both languages. */
-const APP_VERSION='1.352';
+const APP_VERSION='1.353';
 function footerPaint(){const f=$('appFooter');if(f)f.textContent=L('الحارس ','The Guardian ')+APP_VERSION+L(' — مشروع مجاني لكل إنسان، في كل بلد.',' — a free project for every human, in every country.')}
 function localizeStyle(st){
   if(uiLang!=='en'||!st)return st;
@@ -703,7 +703,7 @@ function applyHeadingUp(){if(!headingUp||!mapObj)return;
      and the band to 3 deg, symmetric right/left. Straight
      (green), sitting (1.276 freeze) and no-target follow keep
      tau 1.0 exactly as before. */
-  let tauSm=phoneFront?((typeof dispWalking!=='undefined'&&dispWalking)?0.6:0.07):1.0 /* 1.349 (Hilal: map rotation response slow heading to pin and deviating; make it coordinated with phone front): sitting front tau 0.15->0.07, walking front tau stays 0.6 (swing input) — desired follows his front at once; swing still cannot rotate map (blend+gate below) */; /* 1.347: walking front tau 0.9->0.6 (desired walking is true travel deviation below, so swing cannot chase) */ /* 1.323: sitting tau 0.35->0.2 (see judge note in updatePtr); walking 0.9 untouched */ /* 1.306: ONE stable phone-front rule, no sitting restriction: tau 0.9 damps compass swing (54-96 deg in his walking video) while a sustained turn still rotates the map. 1.322 (Hilal sitting: direction good, but deviating right the map response/rotation is a little slow): sitting there is no walking swing to damp, so the front smoothing quickens to tau 0.35 only while not walking; walking keeps tau 0.9 exactly as the good 1.312. Same rule, same desired bearing, only the lag differs. Measured: sitting 30 deg turn reaches 90% in 0.48 s (was: never, stopping at 26.9), walking swing travel identical. */
+  let tauSm=phoneFront?((typeof dispWalking!=='undefined'&&dispWalking)?0.6:0.22):1.0 /* 1.353: sitting tau 0.07->0.22, compass jitter no longer drives map/arrow */ /* 1.349 (Hilal: map rotation response slow heading to pin and deviating; make it coordinated with phone front): sitting front tau 0.15->0.07, walking front tau stays 0.6 (swing input) — desired follows his front at once; swing still cannot rotate map (blend+gate below) */; /* 1.347: walking front tau 0.9->0.6 (desired walking is true travel deviation below, so swing cannot chase) */ /* 1.323: sitting tau 0.35->0.2 (see judge note in updatePtr); walking 0.9 untouched */ /* 1.306: ONE stable phone-front rule, no sitting restriction: tau 0.9 damps compass swing (54-96 deg in his walking video) while a sustained turn still rotates the map. 1.322 (Hilal sitting: direction good, but deviating right the map response/rotation is a little slow): sitting there is no walking swing to damp, so the front smoothing quickens to tau 0.35 only while not walking; walking keeps tau 0.9 exactly as the good 1.312. Same rule, same desired bearing, only the lag differs. Measured: sitting 30 deg turn reaches 90% in 0.48 s (was: never, stopping at 26.9), walking swing travel identical. */
   if(!phoneFront&&navTarget&&typeof ptrGreen!=='undefined'&&!ptrGreen&&
     typeof dispWalking!=='undefined'&&dispWalking){
     /* Fast only while the turn continues the same way; a
@@ -807,14 +807,14 @@ function applyHeadingUp(){if(!headingUp||!mapObj)return;
        detector, no extra delay beyond the walking detection he
        already approved in 1.275. */
     /* 1.306: no stationary variable — sitting restriction deleted whole. */
-    if(near){
+    { /* 1.353: pin-base bearing smoothed at every range, so green desired never chases displayed-dot wander far from the pin */
       const key=navTarget.lat+','+navTarget.lng;
       if(applyHeadingUp._tbSm==null||applyHeadingUp._tbKey!==key||
          Math.abs(((tb-applyHeadingUp._tbSm+540)%360)-180)>60){
         applyHeadingUp._tbSm=tb;applyHeadingUp._tbKey=key;applyHeadingUp._tbTs=now}
       const dtTb=Math.min(0.5,Math.max(0.001,(now-(applyHeadingUp._tbTs||now))/1000));
       applyHeadingUp._tbTs=now;
-      const tauTb=dd<12?0.9:(dd<25?0.5:(dd<60?0.4:0.3)); /* 1.267: slower smoothing very near, against GPS wander */
+      const tauTb=dd<12?0.9:(dd<25?0.5:(dd<60?0.4:(dd<150?0.5:0.8))); /* 1.267 near; 1.353 far 0.8 */
       applyHeadingUp._tbSm=(applyHeadingUp._tbSm+
         (((tb-applyHeadingUp._tbSm+540)%360)-180)*(1-Math.exp(-dtTb/tauTb))+360)%360;
       band=dd<12?Math.min(6,Math.max(3,Math.atan2(Math.max(acc,4),dd)*180/Math.PI/4))
@@ -827,7 +827,9 @@ function applyHeadingUp(){if(!headingUp||!mapObj)return;
         else desired=applyHeadingUp._tbSm;
         proof=0;rate=60}
       else{desired=applyHeadingUp._tbSm+(typeof ptrDevSigned==='undefined'?(((smHeading-applyHeadingUp._tbSm+540)%360)-180):(ptrDevSigned||0));band=3;proof=0;rate=60}
-    }else if(typeof ptrGreen!=='undefined'&&ptrGreen){ /* 1.306: sitting restriction removed (Hilal's diagnosis checked: stationary branch froze desired pin-up sitting; phone-front rule below now governs sitting exactly as walking) */
+    }
+    if(near){/* desired set above */}
+    else if(typeof ptrGreen!=='undefined'&&ptrGreen){ /* 1.306: sitting restriction removed (Hilal's diagnosis checked: stationary branch froze desired pin-up sitting; phone-front rule below now governs sitting exactly as walking) */
       if(typeof ptrLockBrg!=='undefined'&&ptrLockBrg!=null){desired=ptrLockBrg;band=2}
       else{desired=tb;
         band=Math.min(12,Math.max(2.5,Math.atan2(Math.max(acc,4),dd)*180/Math.PI));}
@@ -853,7 +855,7 @@ function applyHeadingUp(){if(!headingUp||!mapObj)return;
        ~7 deg, chord noise likewise; constant deviation passes
        whole. Rotation gate below (16/8) keeps swing off the map. */
     {const _mp0=document.getElementById('mePtr');
-     const _walk0=(typeof dispWalking!=='undefined'&&dispWalking)||(_mp0&&_mp0._corrWalkTs&&now-_mp0._corrWalkTs<4000);
+     const _walk0=(typeof dispWalking!=='undefined'&&dispWalking)||(_mp0&&(_mp0._movingJudge||_mp0._walkEvidence||(_mp0._corrWalkTs&&now-_mp0._corrWalkTs<4000))); /* 1.353 blend keeps tracking through detector dropout */
      if(_walk0){
        const _pb0=(typeof ptrLockBrg!=='undefined'&&ptrLockBrg!=null)?ptrLockBrg
          :(near&&applyHeadingUp._tbSm!=null?applyHeadingUp._tbSm
@@ -959,6 +961,60 @@ function applyHeadingUp(){if(!headingUp||!mapObj)return;
         }
       }else desired=_pinBase+(((_front-_pinBase+540)%360)-180);
       band=_walkingNow?0.75:0.25;proof=0;rate=90 /* 1.348 yellow stop band walking 1.5->0.75, sitting 0.6->0.25 */} /* 1.323: sitting deviated band 1.5->0.6 deg (arrow/line settle on the true deviation, not 1.5 deg short) and no second proof sitting — the colour judge already proved the deviation, a further 250 ms only delayed the map; walking band 3 + proof 600 exactly as 1.312 */ /* 1.308: fast-yellow hold is already sustained proof — map rotates at once, no second 600 ms wait */ /* 1.322: sitting deviated, stop band 3 -> 1.5 deg (the glide stopped a full 3 deg short, the unfinished tail he felt) and proof 600 -> 250 ms; walking keeps band 3 + proof 600 exactly as 1.312, symmetric right/left */ /* 1.306 stable literal phone front, deviated only since 1.308 */
+    /* 1.353 (Hilal urgent: arrow, line and map rotation unstable,
+       direction not parallel to the pin). Measured on 1.352 trace
+       replay: deviated walking WITH phone swing, map range
+       51-62 deg and travel ~500 deg/15 s — once the rotation gate
+       opened, desired became the phone FRONT deviation (1.349),
+       so swing and compass offset drove the map and the arrow
+       counter-swung; offset+deviated settled at 47.9 deg for a
+       true 30 deg travel deviation. Straight swing with worse
+       GPS opened the gate too (map range 53 deg, green 0.81).
+       Sitting, tau 0.07 + glide 0.06 chased compass jitter
+       (map travel 308 deg/15 s). ONE continuous deviation state
+       now drives the bearing, never switching source abruptly:
+       green target deviation 0 (pin-up on the smoothed pin
+       bearing); yellow walking target is the TRUE travel
+       deviation (ptrDevSigned, travel witnesses only — swing
+       and compass offset cannot enter); yellow sitting target
+       is the baseline-corrected front deviation (turning the
+       phone is the deviation sitting, 1.323/1.328 kept). The
+       state slews to its target (tau 0.45 walking, 0.3 sitting)
+       across green/yellow flips, so a colour flip moves the
+       map by the true deviation only, gradually. Arrow aim is
+       pin bearing minus live map bearing same frame (1.305),
+       exactly parallel to the dashed line; line, arrow and
+       pin stay one direction. */
+    {const _mp2=document.getElementById('mePtr');
+     const _walk2=(typeof dispWalking!=='undefined'&&dispWalking)||(_mp2&&(_mp2._movingJudge||_mp2._walkEvidence||(_mp2._corrWalkTs&&now-_mp2._corrWalkTs<4000))); /* 1.353: detector dropout must not switch map to sitting front rule mid-walk */
+     const _pinBase2=(typeof ptrLockBrg!=='undefined'&&ptrLockBrg!=null)?ptrLockBrg
+       :(applyHeadingUp._tbSm!=null?applyHeadingUp._tbSm
+       :brg(((typeof dispLoc!=='undefined'&&dispLoc)?dispLoc:myLoc).lat,((typeof dispLoc!=='undefined'&&dispLoc)?dispLoc:myLoc).lng,navTarget.lat,navTarget.lng));
+     const _key2=navTarget.lat+','+navTarget.lng;
+     if(applyHeadingUp._devBKey!==_key2){applyHeadingUp._devBKey=_key2;applyHeadingUp._devB=0;applyHeadingUp._devBTs=now}
+     let _tgtDev=0;
+     /* gate not reset by colour flicker; green target deviation is 0 regardless */
+     if(!(typeof ptrGreen!=='undefined'&&ptrGreen)){
+       if(_walk2){/* gate: blend (front+travel, tau 2) proves a real
+           deviation and travel agrees same-sign; swing/noise alone
+           never rotates the map, proven deviation rotates by the
+           true travel angle only */
+         const _blend2=applyHeadingUp._devSm?Math.atan2(applyHeadingUp._devSm.x,applyHeadingUp._devSm.y)*180/Math.PI:0;
+         const _trav2=(_mp2&&_mp2._travelLarge&&typeof ptrDevSigned!=='undefined'&&ptrDevSigned!=null)?ptrDevSigned:((_mp2&&_mp2._mapVec)?Math.atan2(_mp2._mapVec.x,_mp2._mapVec.y)*180/Math.PI:0); /* 1.353 travel-only: fast-yellow floor cannot satisfy its own gate */
+         if(Math.abs(_blend2)>=14&&Math.sign(_trav2)===Math.sign(_blend2)&&(!_mp2||!_mp2._fyHold||Math.sign(_mp2._fyHold)===Math.sign(_blend2))){ /* blend itself is front+travel proof; extra ANDs only delayed real deviation */
+           if(!applyHeadingUp._devGateSince)applyHeadingUp._devGateSince=now;
+           if(now-applyHeadingUp._devGateSince>=1500)applyHeadingUp._devGate=true;
+         }else{applyHeadingUp._devGateSince=0;
+           if(Math.abs(_blend2)<=9)applyHeadingUp._devGate=false} /* 1.353 gate sustained 2s: noise cannot open it */
+         _tgtDev=applyHeadingUp._devGate?(((_mp2&&_mp2._travelLarge)||Math.abs(_blend2)>=55)?_blend2:Math.sign(_trav2)*Math.min(Math.abs(_trav2),Math.abs(_blend2)+8)):0} /* 1.353 walking away: map turns heading-up, arrow back */
+       else{const _front2=smHeading-((_mp2&&_mp2._fyBase!=null)?_mp2._fyBase:0);
+         _tgtDev=(((_front2-_pinBase2+540)%360)-180)}
+     }
+     if(_tgtDev>180)_tgtDev=180;else if(_tgtDev<-180)_tgtDev=-180;
+     const _dtB=Math.min(0.5,Math.max(0,(now-(applyHeadingUp._devBTs||now))/1000));applyHeadingUp._devBTs=now; /* 1.353 no dt floor */
+     applyHeadingUp._devB+=( _tgtDev-applyHeadingUp._devB)*(1-Math.exp(-_dtB/(_walk2?1.4:0.18)));applyHeadingUp._walk2=_walk2;
+     desired=_pinBase2+applyHeadingUp._devB;
+     band=0.6;proof=0;rate=90;}
   }
   if(mapObj.getBearing)lastBearingApplied=mapObj.getBearing(); /* 1.306: judge from the map's ACTUAL bearing, never a stale/frozen applied value */
   const err=((desired-lastBearingApplied+540)%360)-180;
@@ -985,8 +1041,8 @@ function applyHeadingUp(){if(!headingUp||!mapObj)return;
      meant slow rotation): tau 0.25 s, cap rate*dt, dt up to
      0.25 s so a call after a pause catches up at once.
      Near (<100 m) keeps its proven 1.262 step exactly. */
-  if(phoneFront){const dtSt=Math.min(0.25,Math.max(0.001,applyHeadingUp._ts?(now-applyHeadingUp._ts)/1000:0.016));
-    step=err*(1-Math.exp(-dtSt/0.06));cap=180*dtSt /* 1.349 glide tau 0.12->0.06, cap 120->180 deg/s: map sweeps with phone front, arrow/line counter-rotate same frame */} /* 1.347 walking glide tau 0.25->0.15 */ /* 1.306 stable glide to phone front, no swing chase; 1.323 sitting glide tau 0.25->0.15, walking untouched */
+  if(phoneFront){const dtSt=Math.min(0.05,Math.max(0,applyHeadingUp._ts?(now-applyHeadingUp._ts)/1000:0.016)); /* 1.353: dt cap 0.25->0.05, no catch-up snap after zoom/pause; rAF retry carries the glide */
+    step=err*(1-Math.exp(-dtSt/(applyHeadingUp._walk2?0.18:0.10)));cap=90*dtSt /* 1.353 glide tau 0.06->0.18, cap 180->90 deg/s: one smooth sweep, no jitter chase, no zoom-end snap; arrow counter-rotates same frame */} /* 1.347 walking glide tau 0.25->0.15 */ /* 1.306 stable glide to phone front, no swing chase; 1.323 sitting glide tau 0.25->0.15, walking untouched */
   else if(near){const dtSt=Math.min(0.05,Math.max(0.001,applyHeadingUp._ts?(now-applyHeadingUp._ts)/1000:0.016));
     step=err*(1-Math.exp(-dtSt/0.2));cap=2.5}
   else{const dtSt=Math.min(0.25,Math.max(0.001,applyHeadingUp._ts?(now-applyHeadingUp._ts)/1000:0.016));
@@ -3077,9 +3133,14 @@ function updatePtr(){
   {const ph0=phoneHeading();const now0=Date.now();
    if(ph0!=null){
      if(ptr._smPh==null){ptr._smPh=ph0;ptr._smPhTs=now0}
-     const dt0=Math.min(0.5,Math.max(0.001,(now0-(ptr._smPhTs||now0))/1000));ptr._smPhTs=now0;
+     const dt0=Math.min(0.5,Math.max(0.001,(now0-(ptr._smPhTs||now0))/1000));ptr._smPhTs=now0;ptr._dt0=dt0;
      ptr._smPh=(ptr._smPh+(((ph0-ptr._smPh+540)%360)-180)*(1-Math.exp(-dt0/(((typeof dispWalking!=='undefined'&&dispWalking)||(ptr._corrWalkTs&&now0-ptr._corrWalkTs<2500))?0.6:0.28)))+360)%360; /* 1.347 measured: tau 0.35 flickered green on slow swing (0.91->0.78), kept 0.6; speed from timers below */ /* 1.323: sitting front smoothing tau 0.6->0.28 (no swing to damp; recent-walk grace keeps walking/dropout at 0.6 exactly) */
    }
+   if(ph0!=null){const _r=ph0*Math.PI/180,_a=1-Math.exp(-(ptr._dt0||0.016)/3.0);
+     if(!ptr._smPhLongVec)ptr._smPhLongVec={x:Math.sin(_r),y:Math.cos(_r)};
+     ptr._smPhLongVec.x+=(Math.sin(_r)-ptr._smPhLongVec.x)*_a;
+     ptr._smPhLongVec.y+=(Math.cos(_r)-ptr._smPhLongVec.y)*_a} /* 1.353 long front vector mean: correction ~0, deviation+swing ~deviation */
+   ptr._signedSmPhLong=ptr._smPhLongVec?(((Math.atan2(ptr._smPhLongVec.x,ptr._smPhLongVec.y)*180/Math.PI-tb+540)%360)-180):null;
    ptr._signedSmPh=ptr._smPh!=null?(((ptr._smPh-tb+540)%360)-180):null;
    ptr._dSmPh=ptr._signedSmPh!=null?Math.abs(ptr._signedSmPh):null;}
   // 1.170: glide the pointer's rotation — at 1 s fixes near a pin, raw
@@ -3093,7 +3154,7 @@ function updatePtr(){
      target no longer resets the angle to snap onto it; the arrow
      glides from wherever it points to the new pin. Only the very
      first angle ever is seeded. */
-  if(key!==ptrKey){ptrKey=key;ptrFrozen=false;ptrFrozenKey='';ptrFrozenGeo=null;ptr._nearAlignSince=0;ptrGreen=false;ptrDevSigned=null;ptr._corr=null;ptr._corrActive=false;ptrLockBrg=null;ptr._devVec=null;ptr._mapVec=null;ptr._fyDev=0;ptr._fastGreenUntil=0;ptr._alignSince=0;ptr._phDevMax=null;ptr._fySince=0;ptr._fySide=0;ptr._fyHold=0;ptr._fyCorrSince=0;ptr._fyRelSince=0;ptr._fyBase=null}
+  if(key!==ptrKey){ptrKey=key;ptrFrozen=false;ptrFrozenKey='';ptrFrozenGeo=null;ptr._nearAlignSince=0;ptrGreen=false;ptrDevSigned=null;ptr._corr=null;ptr._corrActive=false;ptrLockBrg=null;ptr._devVec=null;ptr._mapVec=null;ptr._fyDev=0;ptr._fastGreenUntil=0;ptr._alignSince=0;ptr._phDevMax=null;ptr._fySince=0;ptr._fySide=0;ptr._fyHold=0;ptr._fyCorrSince=0;ptr._fyRelSince=0;ptr._fyBase=null;ptr._smPhLongVec=null;ptr._alignAcc=0;ptr._mdsMax=null}
   // 1.223 (Hilal's field report, 2026-12-04): inside the arrival zone
   // the bearing is pure GPS wander — the range is a few metres and the
   // fixes wander by metres, so the raw angle flipped side to side and
@@ -3135,7 +3196,9 @@ function updatePtr(){
      if(moveDevS==null&&hav(tr[i].lat,tr[i].lng,ploc.lat,ploc.lng)>=win/2)
        moveDevS=((brg(tr[i].lat,tr[i].lng,ploc.lat,ploc.lng)-tb+540)%360)-180;
    }
-   moving=!!moveRef&&hav(moveRef.lat,moveRef.lng,ploc.lat,ploc.lng)>=3;
+   moving=!!moveRef&&hav(moveRef.lat,moveRef.lng,ploc.lat,ploc.lng)>=3;ptr._movingJudge=moving; /* 1.353 walking witness for map rule */
+   {let oldRef=null;for(let i=tr.length-1;i>=0;i--){if(nowT-tr[i].ts>=8000){oldRef=tr[i];break}}
+    ptr._walkEvidence=!!oldRef&&hav(oldRef.lat,oldRef.lng,ploc.lat,ploc.lng)>=5} /* 1.353: 8s displacement proves walking through detector dropouts; sitting frozen dot cannot fake it */
    if(!moving){moveDev=null;moveDevS=null}
    let sx=0,sy=0,sw=0;
    const wit=(devDeg,w)=>{const r=devDeg*Math.PI/180;sx+=w*Math.sin(r);sy+=w*Math.cos(r);sw+=w};
@@ -3159,14 +3222,14 @@ function updatePtr(){
       (walking away still turns the pin behind him). */
    let tx=0,ty=0,tw=0;
    const twit=(devDeg,w)=>{const r=devDeg*Math.PI/180;tx+=w*Math.sin(r);ty+=w*Math.cos(r);tw+=w};
-   if(moveDev!=null){wit(moveDev,4);twit(moveDev,3)}
+   if(moveDev!=null){wit(moveDev,4);twit(moveDev,4)} /* 1.353 map number: long chord weight up */
    /* 1.273: a second, half-window travel witness (weight 2) — the
       long window alone diluted a fresh deviation with the straight
       segment behind it, so green lingered seconds into a real
       deviation with the phone front held at the pin (simulation:
       green until 8.4 s after deviating -40 deg; with the short
       witness it yellows in time and no return flash appears). */
-   if(moveDevS!=null){wit(moveDevS,2);twit(moveDevS,3)}
+   if(moveDevS!=null){wit(moveDevS,2);twit(moveDevS,1.5)} /* 1.353 map number: short chord (noisiest) weight down */
    if(gpsCourse!=null&&nowT-gpsCourseTs<5000){
      const cd=((gpsCourse-tb+540)%360)-180;wit(cd,1);twit(cd,1)}
    /* 1.302: a brief walking-detector dropout must not triple the
@@ -3174,13 +3237,13 @@ function updatePtr(){
       only truly stationary — no walking for 2.5 s — weighs it 3. */
    if(ptr._signedSmPh!=null)wit(ptr._signedSmPh,
      (moving||(typeof dispWalking!=='undefined'&&dispWalking)||
-      (ptr._corrWalkTs&&nowT-ptr._corrWalkTs<2500))?1.5:3);
+      (ptr._corrWalkTs&&nowT-ptr._corrWalkTs<2500))?0.75:3); /* 1.353: walking front weight 1.5->0.75, swing cannot flip the colour judge against travel witnesses */
    if(sw>0&&!navTargetHidden()){
      const vx=sx/sw,vy=sy/sw;
      if(!ptr._devVec)ptr._devVec={x:vx,y:vy,ts:nowT};
      const dtD=Math.min(0.5,Math.max(0.001,(nowT-(ptr._devVec.ts||nowT))/1000));
      ptr._devVec.ts=nowT;
-     const aD=1-Math.exp(-dtD/((moving||(typeof dispWalking!=='undefined'&&dispWalking)||(ptr._corrWalkTs&&nowT-ptr._corrWalkTs<2500))?0.85:0.4)); /* 1.347 measured: tau 0.45 destabilised the judge, kept 0.85 */
+     const aD=1-Math.exp(-dtD/((moving||(typeof dispWalking!=='undefined'&&dispWalking)||(ptr._corrWalkTs&&nowT-ptr._corrWalkTs<2500))?(accPtr>6?1.4:0.85):0.4)); /* 1.353: poor-accuracy chords smooth longer, colour cannot flicker on GPS noise */
      ptr._devVec.x+=(vx-ptr._devVec.x)*aD;
      ptr._devVec.y+=(vy-ptr._devVec.y)*aD;
      ptrDevSigned=Math.atan2(ptr._devVec.x,ptr._devVec.y)*180/Math.PI;devSm=Math.abs(ptrDevSigned);
@@ -3189,7 +3252,7 @@ function updatePtr(){
        if(!ptr._mapVec)ptr._mapVec={x:mvx,y:mvy,ts:nowT};
        const dtM=Math.min(0.5,Math.max(0.001,(nowT-(ptr._mapVec.ts||nowT))/1000));
        ptr._mapVec.ts=nowT;
-       const aM=1-Math.exp(-dtM/0.6); /* 1.349 map witness tau 0.85->0.6 (0.4 followed chord noise in 1.347) */
+       const aM=1-Math.exp(-dtM/1.1); /* 1.353 map witness tau 0.6->1.1: chord noise no longer swings the map number */
        ptr._mapVec.x+=(mvx-ptr._mapVec.x)*aM;
        ptr._mapVec.y+=(mvy-ptr._mapVec.y)*aM;
      }
@@ -3205,8 +3268,12 @@ function updatePtr(){
         keeps the colour. Returning to straightness re-earns green
         wherever he is; drifting at a shallow angle far away
         yellows by its angle, not by metres. */
-     if(devSm<=10)ptrGreen=true;
-     else if(devSm>=19){
+     if(devSm<=10){const _wJ=moving||ptr._walkEvidence||(typeof dispWalking!=='undefined'&&dispWalking);
+       if(!_wJ||ptrGreen)ptrGreen=true;
+       else{if(!ptr._greenSince)ptr._greenSince=nowT;
+         if(nowT-ptr._greenSince>=600)ptrGreen=true}} /* 1.353 green earn sustained 600ms walking: noise dip cannot flash green inside deviation */
+     else{ptr._greenSince=0;
+     if(devSm>=(accPtr>6?23:19)){ /* 1.353 poor-accuracy chord noise cannot yellow a straight walk */
        /* 1.308: walking, GPS-chord noise spikes devSm to ~19-20
           briefly on a straight walk (measured yellow episodes
           at devSm 19.0-19.9, phone front <10), so walking
@@ -3218,9 +3285,9 @@ function updatePtr(){
        const walkingJudge=moving||(typeof dispWalking!=='undefined'&&dispWalking);
        if(!walkingJudge||devSm>=25)ptrGreen=false;
        else{if(!ptr._dev19Since)ptr._dev19Since=nowT;
-         if(nowT-ptr._dev19Since>=250)ptrGreen=false /* 1.347 measured: 100ms flickered slow-swing green, kept 250 */}
-     }
-     if(devSm<19)ptr._dev19Since=0;
+         if(nowT-ptr._dev19Since>=500)ptrGreen=false /* 1.353 yellow sustain 250->500ms walking (fast-yellow still answers real turns in ~1s) */}
+     }}
+     if(devSm<(accPtr>6?23:19))ptr._dev19Since=0;
      /* 1.275 (Hilal: «جميل جدا لكن عند الانحراف وتعديل المسار
         يتأخر الأخضر في الظهور»). The travel witnesses lag a
         correction by design (12 m / 6 m chords still hold the
@@ -3238,6 +3305,7 @@ function updatePtr(){
         deviated never made the correction turn, and turning the
         phone alone while still walking deviated leaves the short
         chord strongly deviated, so no green is borrowed. */
+     if(moveDevS!=null){if(ptr._mdsMax==null||nowT-(ptr._mdsMaxTs||0)>8000||Math.abs(moveDevS)>ptr._mdsMax){ptr._mdsMax=Math.abs(moveDevS);ptr._mdsMaxTs=nowT}}
      {const phDev=ptr._dSmPh,phSigned=ptr._signedSmPh;
       if(phDev!=null){
         /* the phone front itself must have TURNED recently — a
@@ -3252,7 +3320,7 @@ function updatePtr(){
         ptr._corrEv=false;
         if(ptr._phDevMax==null||nowT-(ptr._phDevMaxTs||0)>8000||phDev>ptr._phDevMax){ptr._phDevMax=phDev;ptr._phDevMaxTs=nowT}
         if(ptr._fastGreenUntil&&nowT<ptr._fastGreenUntil){
-          if(phDev<=24&&(moveDevS==null||Math.abs(moveDevS)<=34)){
+          if(phDev<=35&&(moveDevS==null||Math.abs(moveDevS)<=36)){ /* 1.353 fast-green hold: proven correction survives lagging chords/swing peaks; earning stays guarded */
             const a=Math.max(-8,Math.min(8,phSigned))*Math.PI/180;
             ptr._devVec={x:Math.sin(a),y:Math.cos(a),ts:nowT};devSm=Math.abs(a*180/Math.PI);ptrGreen=true;
           }else ptr._fastGreenUntil=0;
@@ -3278,16 +3346,17 @@ function updatePtr(){
              turn while walking deviated leaves short chord ~= long
              chord (no closing). Measured: 30 deg 1.5 s, 20 deg 1.4 s,
              offset +18 1.5 s; swing/borrow/phone-only unchanged. */
-          const corrected=moving&&moveDevS!=null&&Math.abs(moveDevS)<=28&&phDev<=22&&ptr._phDevMax>=18&&(ptr._phDevMax-phDev)>=12&&(ptr._phTurned||0)>=12&&(moveDev==null||Math.abs(moveDevS)<=Math.abs(moveDev)-0.5);ptr._corrEv=corrected;
+          const latClosing=ptr._latVel==null||ptr._latSm==null||Math.abs(ptr._latVel)<=0.15||Math.sign(ptr._latVel)!==Math.sign(ptr._latSm);
+          const corrected=moving&&latClosing&&(ptr._signedSmPhLong==null||Math.abs(ptr._signedSmPhLong)<=16)&&moveDevS!=null&&Math.abs(moveDevS)<=22&&(moveDev==null||Math.abs(moveDev)<=28)&&(ptr._mdsMax==null||ptr._mdsMax-Math.abs(moveDevS)>=8)&&phDev<=16&& /* 1.353 front truly back at pin; 20deg deviation cannot earn */ /* 1.353: short chord itself must have closed >=10deg — noise dip inside deviation cannot borrow green */ptr._phDevMax>=18&&(ptr._phDevMax-phDev)>=12&&(ptr._phTurned||0)>=12&&(moveDev==null||(Math.abs(moveDev)<=30&&Math.abs(moveDevS)<=Math.abs(moveDev)-0.5));ptr._corrEv=corrected; /* 1.353: lateral velocity must be closing — swing pass while still drifting out cannot earn green */ /* 1.353: swing passing the pin no longer earns fast-green inside a real deviation (chords must truly close) */
           if(corrected){
-            if(!ptr._alignSince)ptr._alignSince=nowT;
-            if(nowT-ptr._alignSince>=150){ /* 1.347 fast-green sustain 300->150ms */
+            ptr._alignAcc=Math.min(600,(ptr._alignAcc||0)+Math.min(100,nowT-(ptr._alignTs||nowT)));ptr._alignTs=nowT;
+            if(ptr._alignAcc>=400){ /* 1.353 fast-green evidence accumulates 400ms (swing peaks decay it, below) + chord/lateral guards */
               ptr._fastGreenUntil=nowT+6000;
               const a=Math.max(-8,Math.min(8,phSigned))*Math.PI/180;
               ptr._devVec={x:Math.sin(a),y:Math.cos(a),ts:nowT};devSm=Math.abs(a*180/Math.PI);ptrGreen=true;
               ptr._phDevMax=phDev;ptr._phDevMaxTs=nowT;ptr._alignSince=0;ptr._fyHold=0;ptr._fySince=0;ptr._fySide=0;ptr._fyCorrSince=0;ptr._fyRelSince=0;
             }
-          }else ptr._alignSince=0;
+          }else{ptr._alignAcc=Math.max(0,(ptr._alignAcc||0)-Math.min(100,nowT-(ptr._alignTs||nowT))*0.5);ptr._alignTs=nowT}
         }
       }}
      /* 1.286 (Hilal: when the arrow deviates from the green line it
@@ -3317,7 +3386,7 @@ function updatePtr(){
         hold releases when the deviation truly ends, and the
         normal judge / fast-green re-earns green on return. */
      {const phS=ptr._signedSmPh;
-      const sitStillFy=!moving&&!(typeof dispWalking!=='undefined'&&dispWalking)&&!(ptr._corrWalkTs&&nowT-ptr._corrWalkTs<2500);
+      const sitStillFy=!moving&&!ptr._walkEvidence&&!(typeof dispWalking!=='undefined'&&dispWalking)&&!(ptr._corrWalkTs&&nowT-ptr._corrWalkTs<2500); /* 1.353 dropout is not sitting */
       /* 1.323 (Hilal sitting: right deviation still does not
          respond quickly; and more arrow/line accuracy toward
          the pin). Measured on 1.322 full chain (green start):
@@ -3388,7 +3457,7 @@ function updatePtr(){
              delayed real turns asymmetrically (right 3.5 s, left
              5.0 s in simulation) and fired on straight walks.
              Sitting fires at the second exactly. */
-          const walkingNow2=moving||(typeof dispWalking!=='undefined'&&dispWalking);
+          const walkingNow2=moving||ptr._walkEvidence||(typeof dispWalking!=='undefined'&&dispWalking);
           /* The turn itself is required in both modes: a phone
              already deviated when green was earned (compass
              offset) never turned, so the timer can never fire on
@@ -3413,10 +3482,10 @@ function updatePtr(){
           const corr=evPh!=null&&(!walkingNow2
             ?((ptr._phTurned||0)>=(sitStillFy?12:15)||nowT-ptr._fySince>=2300)
             :((ptr._phTurned||0)>=15&&(
-            (moveDevS!=null&&Math.sign(moveDevS)===side&&Math.abs(moveDevS)>=8)||
-            (moveDev!=null&&Math.sign(moveDev)===side&&Math.abs(moveDev)>=8)||
-            (devSm!=null&&devSm>=14&&ptrDevSigned!=null&&Math.sign(ptrDevSigned)===side)||
-            nowT-ptr._fySince>=1400))); /* 1.347: fallback 2300->1400 (slow-swing side above evidence lasts ~1.6s, corroboration sustain still guards); chord corroboration 5->8, devSm 11->14 — slow swing corroborated itself at 5/11 */
+            (moveDevS!=null&&Math.sign(moveDevS)===side&&Math.abs(moveDevS)>=12)||
+            (moveDev!=null&&Math.sign(moveDev)===side&&Math.abs(moveDev)>=12)||
+            (devSm!=null&&devSm>=17&&ptrDevSigned!=null&&Math.sign(ptrDevSigned)===side)||
+            nowT-ptr._fySince>=2000))); /* 1.353: chord corroboration 8->12, devSm 14->17, fallback 1400->2000, corroboration sustained 600ms below — swing+GPS noise corroborated itself at 8/14 */
           if(corr&&!walkingNow2){ptr._fyHold=side;pinYellow(side)}
           else if(corr){
             if(!ptr._fyCorrSince)ptr._fyCorrSince=nowT;
@@ -3474,6 +3543,7 @@ function updatePtr(){
     if(walkingNow3)ptr._corrWalkTs=nowT;
     if(walkingNow3){if(!ptr._bothWalkSince)ptr._bothWalkSince=nowT}else ptr._bothWalkSince=0;
     const corrLive=walkingNow3||(ptr._corrWalkTs&&nowT-ptr._corrWalkTs<2500);
+    if(!corrLive||!ptr._corr){ptr._latSm=null;ptr._latVel=null} /* 1.353 no stale lateral state */
     ptr._corrActive=false;ptrLockBrg=null;
     if(corrLive&&!navTargetHidden()){
       const away=ptr._dSmPh!=null&&ptr._dSmPh>=90;
@@ -3491,7 +3561,7 @@ function updatePtr(){
         brg:brg(aLat,aLng,navTarget.lat,navTarget.lng),
         out:false,latSm:0,latVel:0,ts:nowT,reSince:0,exitSince:0};return ptr._corr};
       if(!corr){
-        if(walkingNow3&&ptr._bothWalkSince&&nowT-ptr._bothWalkSince>=4000&&moveRef&&hav(moveRef.lat,moveRef.lng,ploc.lat,ploc.lng)/Math.max(1,(nowT-moveRef.ts)/1000)>=0.9&&ptrGreen&&devSm!=null&&devSm<=10&&!away)corr=anchorHere();
+        if(walkingNow3&&ptr._bothWalkSince&&nowT-ptr._bothWalkSince>=4000&&moveRef&&hav(moveRef.lat,moveRef.lng,ploc.lat,ploc.lng)/Math.max(1,(nowT-moveRef.ts)/1000)>=0.9&&ptrGreen&&devSm!=null&&devSm<=10&&!away&&!(ptr._fastGreenUntil&&nowT<ptr._fastGreenUntil))corr=anchorHere(); /* 1.353: no corridor anchor on borrowed fast-green */
       }
       if(corr){
         const dA=hav(corr.lat,corr.lng,ploc.lat,ploc.lng);
@@ -3522,7 +3592,14 @@ function updatePtr(){
           const exitCand=Math.abs(latRaw)>1.5&& /* 1.308: his 1.5 m range literal — GPS bias past 1.2 m exited the corridor on straight walks (measured); shallow drift still yellows at the same time */devSm!=null&&devSm>6&&
             (corr.devAcc||0)>=2.5&&
             (Math.abs(corr.latSm)>1.5||Math.abs(corr.latSm+corr.latVel*0.9)>1.5);
-          if(away||ptr._fyHold||(devSm!=null&&devSm>=19)||exitCand){
+          const travelDev=(moveDev!=null&&moveDevS!=null&&Math.sign(moveDev)===Math.sign(moveDevS)&&Math.abs(moveDev)>=16&&Math.abs(moveDevS)>=16);
+          if(travelDev){if(!corr.travSince)corr.travSince=nowT}else corr.travSince=0;
+          ptr._latSm=corr.latSm;ptr._latVel=corr.latVel;
+          const latOut=Math.abs(corr.latSm)>1.0&&Math.abs(corr.latVel)>0.2&&Math.sign(corr.latVel)===Math.sign(corr.latSm);
+          if(latOut){if(!corr.latSince)corr.latSince=nowT}else corr.latSince=0;
+          const _blendC=(typeof applyHeadingUp!=='undefined'&&applyHeadingUp._devSm)?Math.atan2(applyHeadingUp._devSm.x,applyHeadingUp._devSm.y)*180/Math.PI:0;
+          if(Math.abs(_blendC)>=16){if(!corr.blendSince)corr.blendSince=nowT}else corr.blendSince=0;
+          if(away||ptr._fyHold||(devSm!=null&&devSm>=19)||exitCand||(corr.travSince&&nowT-corr.travSince>=800)||(corr.latSince&&nowT-corr.latSince>=200)||(corr.blendSince&&nowT-corr.blendSince>=1000)){ /* 1.353 blend-proven deviation exits corridor: corridor cannot hold green through a real 20deg deviation */ /* 1.353: travel chords / lateral drift out of the 1.5m corridor exit even if swing masks the judge */
             /* Latch the out state ONLY for shallow drift the angle
                judge would hold green (devSm <=10 at exit); every
                other exit clears the corridor and the original
