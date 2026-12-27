@@ -101,7 +101,7 @@ function applyStaticLang(){
    1.143, so the exact-match walker missed it at every version bump and
    the footer never translated. The walker skips #appFooter (above) and
    footerPaint owns its text in both languages. */
-const APP_VERSION='1.357';
+const APP_VERSION='1.358';
 function footerPaint(){const f=$('appFooter');if(f)f.textContent=L('الحارس ','The Guardian ')+APP_VERSION+L(' — مشروع مجاني لكل إنسان، في كل بلد.',' — a free project for every human, in every country.')}
 function localizeStyle(st){
   if(uiLang!=='en'||!st)return st;
@@ -1001,19 +1001,21 @@ function applyHeadingUp(){if(!headingUp||!mapObj)return;
            never rotates the map, proven deviation rotates by the
            true travel angle only */
          const _blend2=applyHeadingUp._devSm?Math.atan2(applyHeadingUp._devSm.x,applyHeadingUp._devSm.y)*180/Math.PI:0;
+         const _blendMag=applyHeadingUp._devSm?Math.hypot(applyHeadingUp._devSm.x,applyHeadingUp._devSm.y):0; /* 1.358 dance guard: front+travel vectors cancelling leave a near-zero blend whose angle spins meaningless (Hilal video: compass steady, map full rotations; trace 507deg/25s) */
+         const _frontDev2=((smHeading-_pinBase2+540)%360)-180;
          const _trav2=(_mp2&&_mp2._travelLarge&&typeof ptrDevSigned!=='undefined'&&ptrDevSigned!=null)?ptrDevSigned:((_mp2&&_mp2._mapVec)?Math.atan2(_mp2._mapVec.x,_mp2._mapVec.y)*180/Math.PI:0); /* 1.353 travel-only: fast-yellow floor cannot satisfy its own gate */
          /* 1.354: agreement is circular, not sign equality — at the
             pin-behind seam blend +179 and travel -179 are the SAME
             direction; sign equality flickered the gate there. Gate
             sustain stays 1500 ms (trial 800 opened on straight noise), gate stays 14 deg (trial 11/400 opened on straight noise) (Hilal: rotation heavy/slow deviating
             and returning); blend tau 2.0 still keeps swing/noise out. */
-         if(Math.abs(_blend2)>=14&&Math.abs(((_trav2-_blend2+540)%360)-180)<90 /* 1.354 fast-yellow hold no longer vetoes gate: blend+travel agreement is the proof, swing sign flips delayed rotation */){
+         if(_blendMag>=0.75&&Math.abs(_blend2)>=14&&Math.abs(((_trav2-_blend2+540)%360)-180)<75&&Math.abs(((_frontDev2-_blend2+540)%360)-180)<80 /* 1.358: blend magnitude + front agreement required — contradictory witnesses (facing pin, travel opposite) can never open rotation; map stays pin-up with his front, arrow to pin */){
            if(!applyHeadingUp._devGateSince)applyHeadingUp._devGateSince=now;
            if(now-applyHeadingUp._devGateSince>=1500)applyHeadingUp._devGate=true;
          }else{applyHeadingUp._devGateSince=0;
-           if(Math.abs(_blend2)<=9)applyHeadingUp._devGate=false}
+           if(Math.abs(_blend2)<=9||_blendMag<0.55)applyHeadingUp._devGate=false} /* 1.358 unreliable blend closes gate, target returns pin-up, no dance */
          {const _tr=_trav2*Math.PI/180;
-           if(!applyHeadingUp._travSm)applyHeadingUp._travSm={x:Math.sin(_tr),y:Math.cos(_tr),ts:now};
+           if(!applyHeadingUp._travSm)applyHeadingUp._travSm={x:Math.sin(_tr),y:Math.cos(_tr),ts:now}; /* 1.358 travSm seeded unit; updates below only from reliable travel */
            const _dtT=Math.min(0.5,Math.max(0,(now-applyHeadingUp._travSm.ts)/1000));applyHeadingUp._travSm.ts=now;
            const _aT=1-Math.exp(-_dtT/2.5);
            applyHeadingUp._travSm.x+=(Math.sin(_tr)-applyHeadingUp._travSm.x)*_aT;
@@ -1038,7 +1040,12 @@ function applyHeadingUp(){if(!headingUp||!mapObj)return;
         heavy/slow both ways): walking 1.4->0.7, sitting 0.18->0.12. */
      const _tgtU=applyHeadingUp._devB+(((_tgtDev-applyHeadingUp._devB+540)%360)-180);
      const _dtB=Math.min(0.5,Math.max(0,(now-(applyHeadingUp._devBTs||now))/1000));applyHeadingUp._devBTs=now; /* 1.353 no dt floor */
-     applyHeadingUp._devB+=(_tgtU-applyHeadingUp._devB)*(1-Math.exp(-_dtB/(_walk2?(Math.abs(_tgtU)<Math.abs(applyHeadingUp._devB)?0.45:0.7):0.12))); /* 1.354 return slew a little faster than deviation slew */applyHeadingUp._walk2=_walk2;
+     let _stepB=(_tgtU-applyHeadingUp._devB)*(1-Math.exp(-_dtB/(_walk2?(Math.abs(_tgtU)<Math.abs(applyHeadingUp._devB)?0.45:0.7):0.12))); /* 1.354 return slew a little faster than deviation slew */
+     const _capB=(_walk2?55:130)*_dtB; /* 1.358 spin cap: state can never whirl faster than a real turn, sitting stays responsive */
+     if(_stepB>_capB)_stepB=_capB;else if(_stepB<-_capB)_stepB=-_capB;
+     applyHeadingUp._devB+=_stepB;
+     applyHeadingUp._devB=((applyHeadingUp._devB+540)%360)-180; /* 1.358 normalize: unwrapped state can never accumulate full turns */
+     applyHeadingUp._walk2=_walk2;
      desired=_pinBase2+applyHeadingUp._devB;
      band=0.6;proof=0;rate=90;}
   }
@@ -3289,23 +3296,25 @@ function updatePtr(){
       (ptr._corrWalkTs&&nowT-ptr._corrWalkTs<2500))?0.75:3); /* 1.353: walking front weight 1.5->0.75, swing cannot flip the colour judge against travel witnesses */
    if(sw>0&&!navTargetHidden()){
      const vx=sx/sw,vy=sy/sw;
-     if(!ptr._devVec)ptr._devVec={x:vx,y:vy,ts:nowT};
+     const _resMag=Math.hypot(vx,vy); /* 1.358: witnesses cancelling -> resultant near zero, its angle spins; hold last true angle */
+     if(!ptr._devVec)ptr._devVec=_resMag>=0.35?{x:vx,y:vy,ts:nowT}:{x:0,y:1,ts:nowT};
      const dtD=Math.min(0.5,Math.max(0.001,(nowT-(ptr._devVec.ts||nowT))/1000));
      ptr._devVec.ts=nowT;
      const aD=1-Math.exp(-dtD/((moving||(typeof dispWalking!=='undefined'&&dispWalking)||(ptr._corrWalkTs&&nowT-ptr._corrWalkTs<2500))?(accPtr>6?1.4:0.85):0.4)); /* 1.353: poor-accuracy chords smooth longer, colour cannot flicker on GPS noise */
-     ptr._devVec.x+=(vx-ptr._devVec.x)*aD;
-     ptr._devVec.y+=(vy-ptr._devVec.y)*aD;
+     if(_resMag>=0.35){ptr._devVec.x+=(vx-ptr._devVec.x)*aD;
+     ptr._devVec.y+=(vy-ptr._devVec.y)*aD;} /* 1.358 unreliable resultant never rotates judge */
      ptrDevSigned=Math.atan2(ptr._devVec.x,ptr._devVec.y)*180/Math.PI;devSm=Math.abs(ptrDevSigned);
      if(tw>0&&!navTargetHidden()){
        const mvx=tx/tw,mvy=ty/tw;
-       if(!ptr._mapVec)ptr._mapVec={x:mvx,y:mvy,ts:nowT};
+       const _mapMag=Math.hypot(mvx,mvy); /* 1.358 travel chords cancelling: angle meaningless, hold */
+       if(!ptr._mapVec)ptr._mapVec=_mapMag>=0.35?{x:mvx,y:mvy,ts:nowT}:{x:0,y:1,ts:nowT};
        const dtM=Math.min(0.5,Math.max(0.001,(nowT-(ptr._mapVec.ts||nowT))/1000));
        ptr._mapVec.ts=nowT;
        const aM=1-Math.exp(-dtM/1.1); /* 1.353 map witness tau 0.6->1.1: chord noise no longer swings the map number */
-       ptr._mapVec.x+=(mvx-ptr._mapVec.x)*aM;
-       ptr._mapVec.y+=(mvy-ptr._mapVec.y)*aM;
+       if(_mapMag>=0.35){ptr._mapVec.x+=(mvx-ptr._mapVec.x)*aM;
+       ptr._mapVec.y+=(mvy-ptr._mapVec.y)*aM;}
      }
-     ptr._travelDevRaw=tw>0?Math.atan2(tx,ty)*180/Math.PI:null;
+     ptr._travelDevRaw=(tw>0&&Math.hypot(tx,ty)/tw>=0.35)?Math.atan2(tx,ty)*180/Math.PI:null; /* 1.358 unreliable travel angle withheld from blend */
      ptr._travelLarge=moveDev!=null&&moveDevS!=null&&
        Math.abs(moveDev)>60&&Math.abs(moveDevS)>60&&
        Math.sign(moveDev)===Math.sign(moveDevS);
