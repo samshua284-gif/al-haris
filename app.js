@@ -101,7 +101,7 @@ function applyStaticLang(){
    1.143, so the exact-match walker missed it at every version bump and
    the footer never translated. The walker skips #appFooter (above) and
    footerPaint owns its text in both languages. */
-const APP_VERSION='1.355';
+const APP_VERSION='1.356';
 function footerPaint(){const f=$('appFooter');if(f)f.textContent=L('الحارس ','The Guardian ')+APP_VERSION+L(' — مشروع مجاني لكل إنسان، في كل بلد.',' — a free project for every human, in every country.')}
 function localizeStyle(st){
   if(uiLang!=='en'||!st)return st;
@@ -2819,7 +2819,7 @@ function renderMapPlaces(){
   (state.places||[]).forEach(p=>{
     if(p.hidden)return;
     const el=document.createElement('div');el.className='pin';el.textContent='📍';
-    const pop=new maplibregl.Popup({offset:20,closeButton:false,closeOnClick:true,maxWidth:'250px'});
+    const pop=new maplibregl.Popup({offset:20,closeButton:false,closeOnClick:true,maxWidth:'195px'});
     const dv=document.createElement('div');dv.className='pinPop';
     dv.innerHTML='<div class="pinPopName">📍 '+p.name+'</div><div class="dim">'+placeSavedLabel(p)+'</div>';
     // 1.161 (Hilal): rename right here, at the pin — an inline editor in

@@ -88,8 +88,8 @@ body.mapfs #tabbar{display:none}
 .pinPopName{color:#152238;font-size:15.5px;font-weight:700;margin-bottom:2px}
 .pinDel{background:#b3261e;color:#fff;border:none;border-radius:10px;padding:9px 14px;font-size:15px;font-family:inherit;cursor:pointer;margin-top:7px;width:100%}
 .pinRen{background:#8a6d1f;color:#fff;border:none;border-radius:10px;padding:9px 14px;font-size:15px;font-family:inherit;cursor:pointer;margin-top:7px;width:100%}
-.pinNameInp{width:100%;box-sizing:border-box;padding:9px 10px;font-size:15px;font-family:inherit;border:1.5px solid #8a6d1f;border-radius:10px;background:#fff;color:#152238;margin-top:2px}
-.pinEditBtns{display:flex;gap:7px}.pinEditBtns .pinRen,.pinEditBtns .pinDel{flex:1;width:auto;padding:9px 6px}
+.pinNameInp{width:100%;box-sizing:border-box;padding:6px 8px;font-size:14px;font-family:inherit;border:1.5px solid #8a6d1f;border-radius:8px;background:#fff;color:#152238;margin-top:1px}
+.pinEditBtns{display:flex;gap:5px}.pinEditBtns .pinRen,.pinEditBtns .pinDel{flex:1;width:auto;padding:7px 4px;font-size:13.5px;border-radius:8px;margin-top:5px;line-height:1.25}
 .dim{color:#93a3bd;font-size:13px;line-height:1.65}
 .center{text-align:center}
 .row{display:flex;gap:9px;align-items:center;margin-top:10px;flex-wrap:wrap}
