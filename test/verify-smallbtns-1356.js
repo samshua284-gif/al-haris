@@ -51,7 +51,7 @@ function scenario(){
   Popup:class{setDOMContent(d){this.dv=d;sb.__pop=this}remove(){this.removed=true}},
   Marker:class{setLngLat(){return this}setPopup(){return this}addTo(){return this}remove(){}}};
  vm.createContext(sb);
- vm.runInContext('let _placesSig=null;\n'+extractFn(src,'renderMapPlaces'),sb);
+ vm.runInContext('let _placesSig=null;\n'+extractFn(src,'hidePlacePin')+'\n'+extractFn(src,'renderMapPlaces'),sb);
  vm.runInContext('renderMapPlaces()',sb);
  return{sb,saved};
 }

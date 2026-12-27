@@ -101,7 +101,7 @@ function applyStaticLang(){
    1.143, so the exact-match walker missed it at every version bump and
    the footer never translated. The walker skips #appFooter (above) and
    footerPaint owns its text in both languages. */
-const APP_VERSION='1.356';
+const APP_VERSION='1.357';
 function footerPaint(){const f=$('appFooter');if(f)f.textContent=L('الحارس ','The Guardian ')+APP_VERSION+L(' — مشروع مجاني لكل إنسان، في كل بلد.',' — a free project for every human, in every country.')}
 function localizeStyle(st){
   if(uiLang!=='en'||!st)return st;
@@ -2807,6 +2807,25 @@ function navTargetHidden(){
   return hidden;
 }
 let _placesSig=null;
+/* 1.357 (Hilal's screenshot): with another pin on the map, Hide did
+   not hide. The old handlers hid only the FIRST place matching
+   name+coordinates, so a second saved place standing at the very
+   same spot (pinned again on a later visit) stayed drawn there and
+   the pin looked unhidden; a stale editor flag could also make
+   renderMapPlaces return without repainting. One central hide now:
+   every saved place at the intended pin's coordinates hides (the
+   place stays saved, never deleted), a pin elsewhere is untouched,
+   the editor flag clears and the marker signature resets so the
+   repaint always happens. */
+function hidePlacePin(p){
+  const arr=(state.places||[]).map(q=>(q.lat===p.lat&&q.lng===p.lng)?{...q,hidden:true}:q);
+  GN&&GN.savePlaces(JSON.stringify(arr));state.places=arr;
+  placeEditOpen=false;_placesSig=null;
+  try{renderMapPlaces()}catch(_){}
+  try{renderPlaces()}catch(_){}
+  try{renderArrow()}catch(_){}
+  try{updateNav()}catch(_){} /* ring, line and numbers leave with the pin */
+}
 function renderMapPlaces(){
   if(!mapObj||placeEditOpen)return;
   /* 1.297: reopening the map rebuilt every pin marker (DOM +
@@ -2839,17 +2858,8 @@ function renderMapPlaces(){
       dv.innerHTML='';dv.appendChild(inp);dv.appendChild(btns);inp.focus();inp.select();
       hide.addEventListener('click',ev=>{
         ev.stopPropagation();ev.preventDefault();
-        placeEditOpen=false;
-        const arr=(state.places||[]).slice();
-        let idx=arr.findIndex(q=>q.name===p.name&&q.lat===p.lat&&q.lng===p.lng);
-        if(idx<0)idx=arr.indexOf(p);
-        if(idx>=0)arr[idx]={...p,hidden:true};
-        GN&&GN.savePlaces(JSON.stringify(arr));state.places=arr;
         try{pop.remove()}catch(_){}
-        try{renderMapPlaces()}catch(_){}
-        try{renderPlaces()}catch(_){}
-        try{renderArrow()}catch(_){}
-        try{updateNav()}catch(_){}
+        hidePlacePin(p); /* 1.357: hides even with another pin standing */
       });
       save.addEventListener('click',ev=>{
         ev.stopPropagation();ev.preventDefault();
@@ -2876,16 +2886,9 @@ function renderMapPlaces(){
       // deletion lives in Saved Places alone, and showing the place
       // from a saved list un-hides it.
       e.stopPropagation();e.preventDefault();
-      const arr=(state.places||[]).slice();
-      let idx=arr.findIndex(q=>q.name===p.name&&q.lat===p.lat&&q.lng===p.lng);
-      if(idx<0)idx=arr.indexOf(p);
-      if(idx>=0)arr[idx]={...p,hidden:true};
-      GN&&GN.savePlaces(JSON.stringify(arr));state.places=arr;
       try{pop.remove()}catch(_){}
-      try{renderMapPlaces()}catch(_){}
-      try{renderPlaces()}catch(_){}
-      try{renderArrow()}catch(_){}
-      try{updateNav()}catch(_){} // 1.251: the yellow ring leaves with the pin, at once
+      hidePlacePin(p); /* 1.357: hides even with another pin standing;
+                           1.251: the yellow ring leaves with it, at once */
     });
     dv.appendChild(del);pop.setDOMContent(dv);
     const mk=new maplibregl.Marker({element:el,anchor:'bottom'}).setLngLat([p.lng,p.lat])
