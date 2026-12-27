@@ -101,7 +101,7 @@ function applyStaticLang(){
    1.143, so the exact-match walker missed it at every version bump and
    the footer never translated. The walker skips #appFooter (above) and
    footerPaint owns its text in both languages. */
-const APP_VERSION='1.353';
+const APP_VERSION='1.354';
 function footerPaint(){const f=$('appFooter');if(f)f.textContent=L('الحارس ','The Guardian ')+APP_VERSION+L(' — مشروع مجاني لكل إنسان، في كل بلد.',' — a free project for every human, in every country.')}
 function localizeStyle(st){
   if(uiLang!=='en'||!st)return st;
@@ -869,7 +869,7 @@ function applyHeadingUp(){if(!headingUp||!mapObj)return;
        const _key0=navTarget.lat+','+navTarget.lng;
        if(!applyHeadingUp._devSm||applyHeadingUp._devKey!==_key0){applyHeadingUp._devSm={x:_vx0,y:_vy0};applyHeadingUp._devKey=_key0;applyHeadingUp._devTs=now;applyHeadingUp._rotOn=false}
        const _dt0=Math.min(0.5,Math.max(0.001,(now-(applyHeadingUp._devTs||now))/1000));applyHeadingUp._devTs=now;
-       const _a0=1-Math.exp(-_dt0/2.0); /* 1.349: blend tau stays 2.0 — swing peak ~7deg never opens gate below; speed comes after gate */
+       const _a0=1-Math.exp(-_dt0/2.0); /* 1.354 blend tau stays 2.0 (1.354 trial 1.2 let swing in: range 18.9->22.2, slower t90 — reverted; speed from gate/target/glide) */
        applyHeadingUp._devSm.x+=(_vx0-applyHeadingUp._devSm.x)*_a0;
        applyHeadingUp._devSm.y+=(_vy0-applyHeadingUp._devSm.y)*_a0;
      }}
@@ -993,7 +993,8 @@ function applyHeadingUp(){if(!headingUp||!mapObj)return;
      const _key2=navTarget.lat+','+navTarget.lng;
      if(applyHeadingUp._devBKey!==_key2){applyHeadingUp._devBKey=_key2;applyHeadingUp._devB=0;applyHeadingUp._devBTs=now}
      let _tgtDev=0;
-     /* gate not reset by colour flicker; green target deviation is 0 regardless */
+     /* 1.354 trial: rotating while green delayed yellow 3.5->6.4 s and
+        moved straight-noise map 0->6.7 deg — reverted; green target 0. */
      if(!(typeof ptrGreen!=='undefined'&&ptrGreen)){
        if(_walk2){/* gate: blend (front+travel, tau 2) proves a real
            deviation and travel agrees same-sign; swing/noise alone
@@ -1001,18 +1002,43 @@ function applyHeadingUp(){if(!headingUp||!mapObj)return;
            true travel angle only */
          const _blend2=applyHeadingUp._devSm?Math.atan2(applyHeadingUp._devSm.x,applyHeadingUp._devSm.y)*180/Math.PI:0;
          const _trav2=(_mp2&&_mp2._travelLarge&&typeof ptrDevSigned!=='undefined'&&ptrDevSigned!=null)?ptrDevSigned:((_mp2&&_mp2._mapVec)?Math.atan2(_mp2._mapVec.x,_mp2._mapVec.y)*180/Math.PI:0); /* 1.353 travel-only: fast-yellow floor cannot satisfy its own gate */
-         if(Math.abs(_blend2)>=14&&Math.sign(_trav2)===Math.sign(_blend2)&&(!_mp2||!_mp2._fyHold||Math.sign(_mp2._fyHold)===Math.sign(_blend2))){ /* blend itself is front+travel proof; extra ANDs only delayed real deviation */
+         /* 1.354: agreement is circular, not sign equality — at the
+            pin-behind seam blend +179 and travel -179 are the SAME
+            direction; sign equality flickered the gate there. Gate
+            sustain stays 1500 ms (trial 800 opened on straight noise), gate stays 14 deg (trial 11/400 opened on straight noise) (Hilal: rotation heavy/slow deviating
+            and returning); blend tau 2.0 still keeps swing/noise out. */
+         if(Math.abs(_blend2)>=14&&Math.abs(((_trav2-_blend2+540)%360)-180)<90 /* 1.354 fast-yellow hold no longer vetoes gate: blend+travel agreement is the proof, swing sign flips delayed rotation */){
            if(!applyHeadingUp._devGateSince)applyHeadingUp._devGateSince=now;
            if(now-applyHeadingUp._devGateSince>=1500)applyHeadingUp._devGate=true;
          }else{applyHeadingUp._devGateSince=0;
-           if(Math.abs(_blend2)<=9)applyHeadingUp._devGate=false} /* 1.353 gate sustained 2s: noise cannot open it */
-         _tgtDev=applyHeadingUp._devGate?(((_mp2&&_mp2._travelLarge)||Math.abs(_blend2)>=55)?_blend2:Math.sign(_trav2)*Math.min(Math.abs(_trav2),Math.abs(_blend2)+8)):0} /* 1.353 walking away: map turns heading-up, arrow back */
+           if(Math.abs(_blend2)<=9)applyHeadingUp._devGate=false}
+         {const _tr=_trav2*Math.PI/180;
+           if(!applyHeadingUp._travSm)applyHeadingUp._travSm={x:Math.sin(_tr),y:Math.cos(_tr),ts:now};
+           const _dtT=Math.min(0.5,Math.max(0,(now-applyHeadingUp._travSm.ts)/1000));applyHeadingUp._travSm.ts=now;
+           const _aT=1-Math.exp(-_dtT/2.5);
+           applyHeadingUp._travSm.x+=(Math.sin(_tr)-applyHeadingUp._travSm.x)*_aT;
+           applyHeadingUp._travSm.y+=(Math.cos(_tr)-applyHeadingUp._travSm.y)*_aT;
+           const _travSm=Math.atan2(applyHeadingUp._travSm.x,applyHeadingUp._travSm.y)*180/Math.PI;
+           _tgtDev=applyHeadingUp._devGate?(Math.abs(_blend2)>=55?_blend2:Math.sign(_blend2)*Math.min(Math.abs(_blend2),Math.max(Math.abs(_travSm)+6,Math.abs(_blend2)-3))):0}} /* 1.354 gate-proven target is blend capped by long-smoothed travel+6: instant trav cap waited on chord spikes (first80 9.7s), raw blend settled 38.8 on true 30 with compass offset */ /* 1.353 walking away: map turns heading-up, arrow back */
        else{const _front2=smHeading-((_mp2&&_mp2._fyBase!=null)?_mp2._fyBase:0);
          _tgtDev=(((_front2-_pinBase2+540)%360)-180)}
      }
      if(_tgtDev>180)_tgtDev=180;else if(_tgtDev<-180)_tgtDev=-180;
+     /* 1.354 (Hilal video: after reversing so the pin is behind him,
+        arrow and indicator flip automatically). Verified cause: the
+        deviation state was a SCALAR EMA across the +/-180 seam —
+        target +179 flipping to -179 (same direction, compass jitter
+        at exactly opposite) slewed the state back through 0, so map
+        and arrow spun/flipped pin-up by themselves (trace replay:
+        sitting reverse map travel 579 deg, walking away 816 deg).
+        The target is now unwrapped to the equivalent angle nearest
+        the current state, so +179 -> -179 continues to 181 and the
+        pin stays behind, arrow back, stable; returning to green
+        target 0 still slews home. Tau lightened (Hilal: rotation
+        heavy/slow both ways): walking 1.4->0.7, sitting 0.18->0.12. */
+     const _tgtU=applyHeadingUp._devB+(((_tgtDev-applyHeadingUp._devB+540)%360)-180);
      const _dtB=Math.min(0.5,Math.max(0,(now-(applyHeadingUp._devBTs||now))/1000));applyHeadingUp._devBTs=now; /* 1.353 no dt floor */
-     applyHeadingUp._devB+=( _tgtDev-applyHeadingUp._devB)*(1-Math.exp(-_dtB/(_walk2?1.4:0.18)));applyHeadingUp._walk2=_walk2;
+     applyHeadingUp._devB+=(_tgtU-applyHeadingUp._devB)*(1-Math.exp(-_dtB/(_walk2?(Math.abs(_tgtU)<Math.abs(applyHeadingUp._devB)?0.45:0.7):0.12))); /* 1.354 return slew a little faster than deviation slew */applyHeadingUp._walk2=_walk2;
      desired=_pinBase2+applyHeadingUp._devB;
      band=0.6;proof=0;rate=90;}
   }
@@ -1042,7 +1068,7 @@ function applyHeadingUp(){if(!headingUp||!mapObj)return;
      0.25 s so a call after a pause catches up at once.
      Near (<100 m) keeps its proven 1.262 step exactly. */
   if(phoneFront){const dtSt=Math.min(0.05,Math.max(0,applyHeadingUp._ts?(now-applyHeadingUp._ts)/1000:0.016)); /* 1.353: dt cap 0.25->0.05, no catch-up snap after zoom/pause; rAF retry carries the glide */
-    step=err*(1-Math.exp(-dtSt/(applyHeadingUp._walk2?0.18:0.10)));cap=90*dtSt /* 1.353 glide tau 0.06->0.18, cap 180->90 deg/s: one smooth sweep, no jitter chase, no zoom-end snap; arrow counter-rotates same frame */} /* 1.347 walking glide tau 0.25->0.15 */ /* 1.306 stable glide to phone front, no swing chase; 1.323 sitting glide tau 0.25->0.15, walking untouched */
+    step=err*(1-Math.exp(-dtSt/(applyHeadingUp._walk2?0.12:0.07)));cap=140*dtSt /* 1.354 lighter glide both ways, still one smooth sweep */ /* 1.353 glide tau 0.06->0.18, cap 180->90 deg/s: one smooth sweep, no jitter chase, no zoom-end snap; arrow counter-rotates same frame */} /* 1.347 walking glide tau 0.25->0.15 */ /* 1.306 stable glide to phone front, no swing chase; 1.323 sitting glide tau 0.25->0.15, walking untouched */
   else if(near){const dtSt=Math.min(0.05,Math.max(0.001,applyHeadingUp._ts?(now-applyHeadingUp._ts)/1000:0.016));
     step=err*(1-Math.exp(-dtSt/0.2));cap=2.5}
   else{const dtSt=Math.min(0.25,Math.max(0.001,applyHeadingUp._ts?(now-applyHeadingUp._ts)/1000:0.016));
