@@ -101,7 +101,7 @@ function applyStaticLang(){
    1.143, so the exact-match walker missed it at every version bump and
    the footer never translated. The walker skips #appFooter (above) and
    footerPaint owns its text in both languages. */
-const APP_VERSION='1.354';
+const APP_VERSION='1.355';
 function footerPaint(){const f=$('appFooter');if(f)f.textContent=L('الحارس ','The Guardian ')+APP_VERSION+L(' — مشروع مجاني لكل إنسان، في كل بلد.',' — a free project for every human, in every country.')}
 function localizeStyle(st){
   if(uiLang!=='en'||!st)return st;
@@ -2830,7 +2830,27 @@ function renderMapPlaces(){
       placeEditOpen=true;
       const inp=document.createElement('input');inp.className='pinNameInp';inp.value=p.name;
       const save=document.createElement('button');save.className='pinRen';save.textContent=L('حفظ','Save');
-      dv.innerHTML='';dv.appendChild(inp);dv.appendChild(save);inp.focus();inp.select();
+      // 1.355 (Hilal's screenshot): pinning in direction mode opened
+      // this editor with Save alone — no way to hide/cancel. Hide sits
+      // beside Save; it closes without saving the typed name and hides
+      // the pin (place stays saved), exactly like the popup hide below.
+      const hide=document.createElement('button');hide.className='pinDel';hide.textContent=L('إخفاء من الخريطة','Hide from map');
+      const btns=document.createElement('div');btns.className='pinEditBtns';btns.appendChild(save);btns.appendChild(hide);
+      dv.innerHTML='';dv.appendChild(inp);dv.appendChild(btns);inp.focus();inp.select();
+      hide.addEventListener('click',ev=>{
+        ev.stopPropagation();ev.preventDefault();
+        placeEditOpen=false;
+        const arr=(state.places||[]).slice();
+        let idx=arr.findIndex(q=>q.name===p.name&&q.lat===p.lat&&q.lng===p.lng);
+        if(idx<0)idx=arr.indexOf(p);
+        if(idx>=0)arr[idx]={...p,hidden:true};
+        GN&&GN.savePlaces(JSON.stringify(arr));state.places=arr;
+        try{pop.remove()}catch(_){}
+        try{renderMapPlaces()}catch(_){}
+        try{renderPlaces()}catch(_){}
+        try{renderArrow()}catch(_){}
+        try{updateNav()}catch(_){}
+      });
       save.addEventListener('click',ev=>{
         ev.stopPropagation();ev.preventDefault();
         placeEditOpen=false;
