@@ -101,7 +101,7 @@ function applyStaticLang(){
    1.143, so the exact-match walker missed it at every version bump and
    the footer never translated. The walker skips #appFooter (above) and
    footerPaint owns its text in both languages. */
-const APP_VERSION='1.359';
+const APP_VERSION='1.360';
 function footerPaint(){const f=$('appFooter');if(f)f.textContent=L('الحارس ','The Guardian ')+APP_VERSION+L(' — مشروع مجاني لكل إنسان، في كل بلد.',' — a free project for every human, in every country.')}
 function localizeStyle(st){
   if(uiLang!=='en'||!st)return st;
@@ -1057,6 +1057,13 @@ function applyHeadingUp(){if(!headingUp||!mapObj)return;
          _tgtDev=(((_front2-_pinBase2+540)%360)-180)}
      }
      if(_tgtDev>180)_tgtDev=180;else if(_tgtDev<-180)_tgtDev=-180;
+     /* 1.360: stopped facing the pin, stale walk evidence must not
+        hold an old deviation/bearing (screenshot: east/east yet
+        north-up). Target pin-up at once; state slew below remains
+        smooth and capped, so no snap/dance/rebound. */
+     if(!(typeof dispWalking!=='undefined'&&dispWalking)&&!(_mp2&&_mp2._movingJudge)&&
+        Math.abs(((smHeading-_pinBase2+540)%360)-180)<=10){
+       _tgtDev=0;applyHeadingUp._revLatch=false;applyHeadingUp._devGate=false}
      /* 1.354 (Hilal video: after reversing so the pin is behind him,
         arrow and indicator flip automatically). Verified cause: the
         deviation state was a SCALAR EMA across the +/-180 seam —
@@ -1118,7 +1125,7 @@ function applyHeadingUp(){if(!headingUp||!mapObj)return;
   try{if(mapObj.setBearing)mapObj.setBearing(lastBearingApplied);
       else mapObj.easeTo({bearing:lastBearingApplied,duration:120})}catch(e){}
   bearingAnimN=0; /* 1.301: applied step resets the retry budget — no accumulation across deviations */
-  if(typeof updatePtr==='function')updatePtr(); /* 1.306: arrow counter-rotates to the pin in the same frame the map turns, sitting or walking */
+  if(typeof updatePtr==='function')updatePtr();if(typeof keepNavArrowVisible==='function')keepNavArrowVisible(); /* 1.306: arrow counter-rotates to the pin in the same frame the map turns, sitting or walking; 1.360: bearing rotation cannot push it to the edge */
   if(Math.abs(((desired-lastBearingApplied+540)%360)-180)>band)bearingRetry()}
 window.addEventListener('deviceorientation',e=>{if(e.alpha!=null){heading=360-e.alpha;scheduleAzRender()}});
 
@@ -2250,6 +2257,64 @@ let mapObj=null,mapSatMode=false,mapMarkers=[],mapUserMarker=null,mapStyleOk=fal
 let navTarget=null,navKind='place',navArrowMarker=null,navTgtMarker=null,navB=null;
 let journeyPin=null;
 function rotDart(){if(!navArrowMarker||navB==null||!mapObj)return;const sp=navArrowMarker.getElement().firstChild;if(sp)sp.style.transform='rotate('+(navB-mapObj.getBearing())+'deg)'}
+/* 1.360 (Hilal screenshot: phone east, pin east, arrow at the left
+   edge and map north-up). Two faults together: no camera follow kept
+   his arrow in view once the opening fit/bearing rotation moved it
+   to the edge, and stale travel/walk evidence could hold yellow and
+   an old bearing after he stopped facing the pin. Camera: while a
+   visible target is armed in heading-up mode, keep the arrow inside
+   a central safe box; recenter on the user/pin midpoint when both
+   still fit with padding, otherwise on the arrow itself. Gestures
+   and zoom are never fought. */
+function keepNavArrowVisible(force){
+  if(!mapObj||!navTarget||!myLoc||!headingUp||mapGesturing)return;
+  if(typeof curPage!=='undefined'&&curPage!=='map')return;
+  if(typeof navTargetHidden==='function'&&navTargetHidden())return;
+  if(mapObj.isZooming&&mapObj.isZooming())return;
+  const loc=(typeof dispLoc!=='undefined'&&dispLoc)?dispLoc:myLoc;
+  let pt,pin,w,h;
+  try{
+    pt=mapObj.project([loc.lng,loc.lat]);pin=mapObj.project([navTarget.lng,navTarget.lat]);
+    const c=mapObj.getCanvas?mapObj.getCanvas():null;
+    w=c&&(c.clientWidth||c.width);h=c&&(c.clientHeight||c.height);
+    if(!w||!h){const el=mapObj.getContainer&&mapObj.getContainer();w=el&&el.clientWidth;h=el&&el.clientHeight}
+  }catch(e){return}
+  if(!pt||!pin||!w||!h)return;
+  const safeX=w*0.18,safeY=h*0.20; /* arrow well off the edge; midpoint fit can keep pin visible too */
+  if(pt.x>=safeX&&pt.x<=w-safeX&&pt.y>=safeY&&pt.y<=h-safeY)return;
+  const now=Date.now();
+  if(!force&&now-(keepNavArrowVisible._ts||0)<350)return;
+  keepNavArrowVisible._ts=now;
+  /* Shift that would put the midpoint at screen centre; use it only
+     when both arrow and pin land inside 12% padding, else centre
+     the arrow so it can never sit on the edge. */
+  const mx=(pt.x+pin.x)/2,my=(pt.y+pin.y)/2;
+  const dx=mx-w/2,dy=my-h/2;
+  const fits=Math.abs(pt.x-dx-w/2)<=w*0.38&&Math.abs(pin.x-dx-w/2)<=w*0.38&&
+             Math.abs(pt.y-dy-h/2)<=h*0.38&&Math.abs(pin.y-dy-h/2)<=h*0.38;
+  if(Math.abs(dx)<3&&Math.abs(dy)<3)return; /* already midpoint-centred: no repeat jump/loop */
+  if(!fits&&Math.abs(pt.x-w/2)<3&&Math.abs(pt.y-h/2)<3)return; /* arrow already centred */
+  const center=fits?[(loc.lng+navTarget.lng)/2,(loc.lat+navTarget.lat)/2]:[loc.lng,loc.lat];
+  try{
+    if(mapObj.jumpTo)mapObj.jumpTo({center:center,zoom:mapObj.getZoom(),bearing:mapObj.getBearing()});
+    else if(mapObj.easeTo)mapObj.easeTo({center:center,zoom:mapObj.getZoom(),bearing:mapObj.getBearing(),duration:250});
+  }catch(e){}
+}
+/* 1.360 (Hilal: after closing and reopening it returned as before —
+   arrow at the left edge, map north-up while phone and pin are east;
+   initially bad, then good). Cause: reopening the map never re-ran
+   the heading judge/bearing/camera: azimuth pushes only on change
+   and sitting fixes throttle, so nothing corrected the opening
+   north-up fit until he moved. One ordered resync on every map
+   open/reopen, flight end, heading-up toggle and visibility return:
+   judge first, then bearing from the map's ACTUAL bearing, then
+   arrow+line, then camera keeps the arrow off the edge. */
+function resyncHeadingUp(){
+  if(!headingUp||!mapObj)return;
+  if(typeof curPage!=='undefined'&&curPage!=='map')return;
+  if(mapObj.isZooming&&mapObj.isZooming()){azDeferred=true;return}
+  try{updatePtr();applyHeadingUp();updatePtr();renderNavLine();keepNavArrowVisible(true)}catch(e){}
+}
 /* 1.223 (Hilal's spec, 2026-12-04): the screen stays awake ONLY while
    the map page is open AND a navigation target is armed — leaving the
    map or backgrounding the app lets the screen sleep again. The
@@ -2276,6 +2341,7 @@ function syncWakeLock(){
   }catch(e){wlPending=false}
 }
 document.addEventListener('visibilitychange',syncWakeLock);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)setTimeout(resyncHeadingUp,60)}); /* 1.360 return from close/background resyncs */
 window.addEventListener('pagehide',wlRelease);
 function openMap(){
   /* 1.275 (Hilal's order: «نظام الخط المتقطع طبّقيه لكل الأوضاع —
@@ -2293,6 +2359,8 @@ function openMap(){
       if(navKind==='w')hideAllPlacePins();else focusPlaceAt(t.lat,t.lng)}
   }
   showPage('map');
+  if(typeof requestAnimationFrame==='function')requestAnimationFrame(resyncHeadingUp);
+  setTimeout(resyncHeadingUp,400); /* 1.360 reopen resync even if phone still */
 }
 // 1.145 (Hilal, field report 2026-11-24): walking back to his start pin, the
 // map opened on an unpainted view — roads cream-empty, satellite all black —
@@ -2392,6 +2460,7 @@ function openMapAt(lat,lng,kind){
     try{renderArrow();renderHomeArrow()}catch(_){}
     ptrKey='';smHeading=null;calmBeyondSince=0;calmBeyondDir=0;bearingAnimN=0;
     applyHeadingUp._tbSm=null;applyHeadingUp._tbKey='';applyHeadingUp._ts=0;
+    applyHeadingUp._devB=0;applyHeadingUp._devBKey='';applyHeadingUp._revLatch=false;applyHeadingUp._devGate=false;applyHeadingUp._rotOn=false;applyHeadingUp._devSm=null;applyHeadingUp._frontSm=null;applyHeadingUp._travSm=null; /* 1.360 fresh entry: no stale deviation/reverse state from before close */
     headAnchor=null;gameAnchor=null;gatedHeading=null;
     headStableVal=null;gameStableVal=null;
   }
@@ -2425,8 +2494,9 @@ function openMapAt(lat,lng,kind){
       if(myLoc&&hav(myLoc.lat,myLoc.lng,lat,lng)>400){
         let cam=null;
         try{cam=mapObj.cameraForBounds([[myLoc.lng,myLoc.lat],[lng,lat]],{padding:110,maxZoom:14})}catch(e){}
-        if(cam&&cam.center)mapObj.flyTo({center:cam.center,zoom:Math.min(cam.zoom,14),bearing:mapObj.getBearing()}); /* 1.350: zoom flight keeps the live bearing — arrow/line never rotate from a zoom change */
-        else mapObj.flyTo({center:[lng,lat],zoom:14,bearing:mapObj.getBearing()});
+        const _flyB=(headingUp&&myLoc)?brg(myLoc.lat,myLoc.lng,lat,lng):mapObj.getBearing(); /* 1.360 opening flight lands pin-up in heading-up mode, not north-up */
+        if(cam&&cam.center)mapObj.flyTo({center:cam.center,zoom:Math.min(cam.zoom,14),bearing:_flyB});
+        else mapObj.flyTo({center:[lng,lat],zoom:14,bearing:_flyB});
         /* 1.192: verify + repaint the moment the flight ends (moveend),
            with a 900 ms fallback timer. 1.191 waited a flat 1800 ms —
            when the first flight settled unpainted on this WebView, that
@@ -2437,13 +2507,14 @@ function openMapAt(lat,lng,kind){
           if(!mapObj||curPage!=='map')return;
           let inside=false;
           try{inside=mapObj.getBounds().contains([lng,lat])}catch(e){}
-          if(!inside){try{mapObj.flyTo({center:[lng,lat],zoom:14,bearing:mapObj.getBearing()})}catch(e){}}
+          if(!inside){try{mapObj.flyTo({center:[lng,lat],zoom:14,bearing:(headingUp&&myLoc)?brg(myLoc.lat,myLoc.lng,lat,lng):mapObj.getBearing()})}catch(e){}}
+          resyncHeadingUp(); /* 1.360 flight end: bearing/arrow/camera truthful at once */
           try{mapObj.triggerRepaint()}catch(e){}
         };
         try{mapObj.once('moveend',verify)}catch(e){}
         setTimeout(verify,900);
       }
-      else mapObj.flyTo({center:[lng,lat],zoom:Math.max(mapObj.getZoom(),14),bearing:mapObj.getBearing()});
+      else mapObj.flyTo({center:[lng,lat],zoom:Math.max(mapObj.getZoom(),14),bearing:(headingUp&&myLoc)?brg(myLoc.lat,myLoc.lng,lat,lng):mapObj.getBearing()});
       updateNav();renderCompass();healMapSoon();}
     else if(n>72&&iv)clearInterval(iv);
   };
@@ -2669,7 +2740,7 @@ function initMap(){
         center:myLoc?[myLoc.lng,myLoc.lat]:[57.83,22.38],zoom:11,
         attributionControl:false /* 1.246: no info button/text on the map (roads + satellite) at Hilal's order; source credit stays in the text below the map */,minZoom:7,maxZoom:18});
       mapObj.addControl(new maplibregl.NavigationControl({showCompass:false}));
-      mapObj.on('load',()=>{mapStyleOk=true;renderMapPlaces();renderMapUser()});
+      mapObj.on('load',()=>{mapStyleOk=true;renderMapPlaces();renderMapUser();resyncHeadingUp()});
       mapObj.once('idle',()=>{warmSatTiles()}); /* 1.297 */
       mapObj.on('style.load',()=>{updateNav();renderMapUser();try{mapObj.once('idle',()=>{warmSatTiles()})}catch(e){}}); /* 1.297 re-warm */
       /* 1.350: arrow re-aims on EVERY rotate, gesturing or not —
@@ -2689,8 +2760,8 @@ function initMap(){
            or a flyTo zoom (programmatic zooms never set
            mapGesturing, so they used to skip the bearing resync). */
         if(mapGesturing)mapGesturing=false;
-        if(azDeferred&&!(mapObj.isZooming&&mapObj.isZooming())){
-          azDeferred=false;updatePtr();applyHeadingUp();updatePtr();renderMapUser();renderNavLine();scheduleAzRender()}}));
+        if(!(mapObj.isZooming&&mapObj.isZooming())&&(azDeferred||headingUp)){
+          azDeferred=false;updatePtr();applyHeadingUp();updatePtr();renderMapUser();renderNavLine();keepNavArrowVisible(true);scheduleAzRender()}})); /* 1.360 every flight/gesture end resyncs, not only deferred azimuth */
       // (1.100: the TEMP DIAGNOSTIC error box from the 1.81 blank-band
       // hunt was removed for good at Hilal's order — the hunt is over.)
 
@@ -3048,6 +3119,7 @@ function renderMapUser(){
   renderHalo();
   updatePtr();
   renderNavLine();
+  keepNavArrowVisible(); /* 1.360: arrow stays visible/centred while navigating */
 }
 /* 1.273 (Hilal's order: «ابني الخط المتقطع من السهم إلى الدبوس
    بإتقان هذه المرة»). The dashed guide line from his arrow to the
@@ -3754,6 +3826,24 @@ function updatePtr(){
       }
     }
    }
+   /* 1.360 (Hilal screenshot: compass east, pin east, yet yellow
+      line on a north-up map and arrow at the edge). After walking/
+      reversing, stale travel chords and walk evidence kept the
+      judge yellow after he stopped facing the pin, so the map held
+      an old bearing. Stopped (raw detector and trail judge agree
+      not moving) with the smoothed front on the pin for 600 ms is
+      truthful alignment: clear stale yellow/reverse holds and earn
+      green; walking north holding the phone east is untouched
+      because dispWalking/movingJudge still prove travel. */
+   {const _stopped1360=!(typeof dispWalking!=='undefined'&&dispWalking)&&!ptr._movingJudge;
+    if(_stopped1360&&ptr._dSmPh!=null&&ptr._dSmPh<=10&&!navTargetHidden()){
+      if(!ptr._frontAlignSince)ptr._frontAlignSince=nowT;
+      if(nowT-ptr._frontAlignSince>=600){
+        ptrGreen=true;ptrDevSigned=0;devSm=Math.min(devSm==null?ptr._dSmPh:devSm,ptr._dSmPh);
+        ptr._fyHold=0;ptr._fySince=0;ptr._fySide=0;ptr._revYSince=0;
+        if(typeof applyHeadingUp!=='undefined'){applyHeadingUp._revLatch=false;applyHeadingUp._devGate=false}
+      }
+    }else ptr._frontAlignSince=0}
    ptr._devSm=devSm;
    /* 1.303 ONE SOLUTION (Hilal: tired, one final solution, no
       successive patches): one signed deviation number drives
@@ -4855,7 +4945,7 @@ $('btnOpenMapDl').onclick=()=>{showPage('map');setTimeout(()=>{const el=$('packC
 $('btnBackFromMap').onclick=()=>showPage('home');
 $('btnLayerRoads').onclick=()=>setMapLayer(false);
 $('btnLayerSat').onclick=()=>setMapLayer(true);
-$('btnHeadingUp').onclick=()=>{headingUp=!headingUp;$('btnHeadingUp').classList.toggle('gold',headingUp);lastBearingApplied=null;smHeading=null;if(headingUp){applyHeadingUp()}else if(mapObj){try{mapObj.easeTo({bearing:0,duration:300})}catch(e){}}};
+$('btnHeadingUp').onclick=()=>{headingUp=!headingUp;$('btnHeadingUp').classList.toggle('gold',headingUp);lastBearingApplied=null;smHeading=null;if(headingUp){applyHeadingUp();keepNavArrowVisible(true)}else if(mapObj){try{mapObj.easeTo({bearing:0,duration:300})}catch(e){}}};
 $('btnMyLoc').onclick=()=>{
   hidePackPreviewDot(); // 1.232: returning to my place ends the pack preview dot
   if(!myLoc){if(GN&&GN.requestLocation)GN.requestLocation();alert(L('لا إشارة GPS بعد: امنح التطبيق إذن الموقع وفعّل GPS ثم انتظر ثوانٍ.','No GPS signal yet: grant the app location permission, turn on GPS, then wait a few seconds.'));return}
