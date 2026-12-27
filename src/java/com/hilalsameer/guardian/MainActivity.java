@@ -230,12 +230,6 @@ public class MainActivity extends Activity {
             }
         });
         web.addJavascriptInterface(new Bridge(), "GN");
-        // 1.346 (Hilal's video: signal meter slow to respond at open):
-        // start the live cell listener and ask the modem for a fresh
-        // snapshot BEFORE the page loads, so the first meter paint
-        // already has a real reading instead of the empty cache.
-        G.ensureLiveCells(this);
-        G.requestFreshCells(this);
         setContentView(web);
         web.loadUrl("https://app.local/index.html");
         requestPerms(); // 1.288: after load starts, not before the WebView exists
@@ -245,16 +239,12 @@ public class MainActivity extends Activity {
             if (Build.VERSION.SDK_INT >= 33) registerReceiver(dsReceiver, dsf, Context.RECEIVER_NOT_EXPORTED);
             else registerReceiver(dsReceiver, dsf);
         } catch (Exception ignored) {}
-        // 1.344: non-urgent startup work leaves the first-paint path.
-        // An armed SOS / pending all-clear still starts the watcher
-        // immediately — safety never waits for a frame.
+        // 1.28: legacy Esri raster "roads" tiles are obsolete (vector engine now) — reclaim the space.
+        new Thread(() -> deleteRecursive(new File(getFilesDir(), "tiles/roads"))).start();
         lm = (LocationManager) getSystemService(LOCATION_SERVICE);
-        boolean locGranted = checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
-            || checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED;
-        if (locGranted && (G.armed(this) || G.safePending(this))) startWatcher();
-        else if (locGranted) web.postDelayed(() -> startWatcher(), 600);
-        web.postDelayed(() -> new Thread(() ->
-            deleteRecursive(new File(getFilesDir(), "tiles/roads"))).start(), 1500);
+        if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+            || checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED)
+            startWatcher();
     }
 
     @Override public void onRequestPermissionsResult(int rc, String[] perms, int[] results) {
@@ -328,7 +318,7 @@ public class MainActivity extends Activity {
                 if (lastGameAz >= 0) { float d = Math.abs(az - lastGameAz); if (d > 180) d = 360 - d; if (d < 0.5f) return; }
                 lastGameAz = az;
             } else {
-                if (lastAz >= 0) { float d = Math.abs(az - lastAz); if (d > 180) d = 360 - d; if (d < 0.5f) return; } // 1.347: push every 0.5 deg like game az, colour/map answer sooner
+                if (lastAz >= 0) { float d = Math.abs(az - lastAz); if (d > 180) d = 360 - d; if (d < 1f) return; }
                 lastAz = az;
             }
             if (web == null) return;
@@ -612,19 +602,14 @@ public class MainActivity extends Activity {
     private String directPress(boolean safe) {
         synchronized (dsLock) {
             if (dsActive) return "busy";
-            java.util.List<String> rcpts = G.recipients(this);
-            if (rcpts.isEmpty()) return "norecip";
-            // 1.344: stale-arm clear folded in here (was a separate
-            // disarmSilent bridge call only the SOS press made).
-            if (!safe) G.p(this).edit()
-                    .putBoolean("armed", false).putBoolean("safe_pending", false).apply();
+            if (G.recipients(this).isEmpty()) return "norecip";
             if (checkSelfPermission(Manifest.permission.SEND_SMS) != PackageManager.PERMISSION_GRANTED)
                 return "needperm";
             String text = G.fillTemplate(this, safe ? G.safeTemplate(this) : G.template(this));
             dsToken++;
             dsKind = safe ? "safe" : "sos";
             dsText = text;
-            dsRcpts = rcpts;
+            dsRcpts = G.recipients(this);
             dsAttempt = 1;
             dsRetryRcpts.clear();
             int n = dsRcpts.size();
@@ -1829,16 +1814,8 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface public void openLocationSettings() {
-            // 1.344: bridge calls land on a background thread; starting
-            // Settings from there queued behind the WebView. Post to the
-            // UI thread so the tap answers at once.
-            runOnUiThread(() -> {
-                try { startActivity(new Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)); }
-                catch (Exception e) {
-                    try { startActivity(new Intent(Settings.ACTION_SETTINGS)); }
-                    catch (Exception ignored) {}
-                }
-            });
+            try { startActivity(new Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)); }
+            catch (Exception e) { startActivity(new Intent(Settings.ACTION_SETTINGS)); }
         }
 
         @JavascriptInterface public String mapStats() {
