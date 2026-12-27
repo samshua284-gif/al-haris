@@ -101,7 +101,7 @@ function applyStaticLang(){
    1.143, so the exact-match walker missed it at every version bump and
    the footer never translated. The walker skips #appFooter (above) and
    footerPaint owns its text in both languages. */
-const APP_VERSION='1.358';
+const APP_VERSION='1.359';
 function footerPaint(){const f=$('appFooter');if(f)f.textContent=L('الحارس ','The Guardian ')+APP_VERSION+L(' — مشروع مجاني لكل إنسان، في كل بلد.',' — a free project for every human, in every country.')}
 function localizeStyle(st){
   if(uiLang!=='en'||!st)return st;
@@ -995,6 +995,7 @@ function applyHeadingUp(){if(!headingUp||!mapObj)return;
      let _tgtDev=0;
      /* 1.354 trial: rotating while green delayed yellow 3.5->6.4 s and
         moved straight-noise map 0->6.7 deg — reverted; green target 0. */
+     if(typeof ptrGreen!=='undefined'&&ptrGreen&&Math.abs(((smHeading-_pinBase2+540)%360)-180)<=65){applyHeadingUp._revLatch=false;applyHeadingUp._revSince=0} /* 1.359 green clears reverse latch only when front truly back; a green flicker mid-reverse cannot drop the latch (rebound) */
      if(!(typeof ptrGreen!=='undefined'&&ptrGreen)){
        if(_walk2){/* gate: blend (front+travel, tau 2) proves a real
            deviation and travel agrees same-sign; swing/noise alone
@@ -1003,6 +1004,33 @@ function applyHeadingUp(){if(!headingUp||!mapObj)return;
          const _blend2=applyHeadingUp._devSm?Math.atan2(applyHeadingUp._devSm.x,applyHeadingUp._devSm.y)*180/Math.PI:0;
          const _blendMag=applyHeadingUp._devSm?Math.hypot(applyHeadingUp._devSm.x,applyHeadingUp._devSm.y):0; /* 1.358 dance guard: front+travel vectors cancelling leave a near-zero blend whose angle spins meaningless (Hilal video: compass steady, map full rotations; trace 507deg/25s) */
          const _frontDev2=((smHeading-_pinBase2+540)%360)-180;
+         /* 1.359 (Hilal: reversing so the pin is behind, map/arrow/line
+            response delayed with rebound in arrow/line). Measured 1.358
+            walking reverse: 11.0 s to 90 deg, 13.2 s to 170 — the
+            front+travel blend vector cancels through the turn (tau 2.0),
+            its magnitude gate stays shut and the travel chords lag, so
+            the target crawled; gate close/reopen then retreated the
+            target toward pin-up and back (arrow/line rebound). A front
+            deviation past 95 deg sustained 400 ms walking is a real
+            turn away (swing peaks ~35, dance case front faces the pin
+            so never triggers): latch reverse mode, target is the
+            vector-smoothed front deviation (tau 0.55, swing attenuated,
+            seam-safe), corrected to the blend once it is reliable and
+            agrees. Latch holds until the front truly returns (<=65)
+            or green, so the target never retreats mid-reverse. */
+         {const _fr=_frontDev2*Math.PI/180;
+          if(!applyHeadingUp._frontSm||now-applyHeadingUp._frontSm.ts>1000)applyHeadingUp._frontSm={x:Math.sin(_fr),y:Math.cos(_fr),ts:now}; /* 1.359 stale front seed (green period) reseeds at current front, no lag/rebound */
+          const _dtF=Math.min(0.5,Math.max(0,(now-applyHeadingUp._frontSm.ts)/1000));applyHeadingUp._frontSm.ts=now;
+          const _aF=1-Math.exp(-_dtF/1.0); /* 1.359 tau 0.55 let hand swing rebound the settled reverse target 16.8 deg; 1.0 attenuates swing, latch+state slew keep promptness */
+          applyHeadingUp._frontSm.x+=(Math.sin(_fr)-applyHeadingUp._frontSm.x)*_aF;
+          applyHeadingUp._frontSm.y+=(Math.cos(_fr)-applyHeadingUp._frontSm.y)*_aF;
+          if(Math.abs(_frontDev2)>=95){if(!applyHeadingUp._revSince)applyHeadingUp._revSince=now;
+            if(now-applyHeadingUp._revSince>=400)applyHeadingUp._revLatch=true}
+          else applyHeadingUp._revSince=0;
+          if(Math.abs(_frontDev2)<=65)applyHeadingUp._revLatch=false;
+          if(applyHeadingUp._revLatch&&Math.abs(_frontDev2)<140){if(!applyHeadingUp._revDropSince)applyHeadingUp._revDropSince=now;
+            if(now-applyHeadingUp._revDropSince>=1000)applyHeadingUp._revLatch=false} /* 1.359 sustained move away from reverse unlatches; swing around 180 (min ~160) never does */
+          else applyHeadingUp._revDropSince=0}
          const _trav2=(_mp2&&_mp2._travelLarge&&typeof ptrDevSigned!=='undefined'&&ptrDevSigned!=null)?ptrDevSigned:((_mp2&&_mp2._mapVec)?Math.atan2(_mp2._mapVec.x,_mp2._mapVec.y)*180/Math.PI:0); /* 1.353 travel-only: fast-yellow floor cannot satisfy its own gate */
          /* 1.354: agreement is circular, not sign equality — at the
             pin-behind seam blend +179 and travel -179 are the SAME
@@ -1021,7 +1049,10 @@ function applyHeadingUp(){if(!headingUp||!mapObj)return;
            applyHeadingUp._travSm.x+=(Math.sin(_tr)-applyHeadingUp._travSm.x)*_aT;
            applyHeadingUp._travSm.y+=(Math.cos(_tr)-applyHeadingUp._travSm.y)*_aT;
            const _travSm=Math.atan2(applyHeadingUp._travSm.x,applyHeadingUp._travSm.y)*180/Math.PI;
-           _tgtDev=applyHeadingUp._devGate?(Math.abs(_blend2)>=55?_blend2:Math.sign(_blend2)*Math.min(Math.abs(_blend2),Math.max(Math.abs(_travSm)+6,Math.abs(_blend2)-3))):0}} /* 1.354 gate-proven target is blend capped by long-smoothed travel+6: instant trav cap waited on chord spikes (first80 9.7s), raw blend settled 38.8 on true 30 with compass offset */ /* 1.353 walking away: map turns heading-up, arrow back */
+           _tgtDev=applyHeadingUp._devGate?(Math.abs(_blend2)>=55?_blend2:Math.sign(_blend2)*Math.min(Math.abs(_blend2),Math.max(Math.abs(_travSm)+6,Math.abs(_blend2)-3))):0;
+           if(applyHeadingUp._revLatch){const _frontSmDev=Math.atan2(applyHeadingUp._frontSm.x,applyHeadingUp._frontSm.y)*180/Math.PI;
+             _tgtDev=(_blendMag>=0.75&&Math.abs(((_blend2-_frontSmDev+540)%360)-180)<45)?_blend2:_frontSmDev;
+             if(Math.abs(_tgtDev)<Math.min(Math.abs(applyHeadingUp._devB),180))_tgtDev=Math.sign(_tgtDev||applyHeadingUp._devB)*Math.min(Math.abs(applyHeadingUp._devB),180)} /* 1.359 latched target magnitude never retreats below state reached (blend lag switching back was the rebound: peak 180, retreat 20, return); unlatch above releases it */ /* 1.359 latched reverse: prompt front target, blend-corrected settle, no gate-close retreat/rebound */}} /* 1.354 gate-proven target is blend capped by long-smoothed travel+6: instant trav cap waited on chord spikes (first80 9.7s), raw blend settled 38.8 on true 30 with compass offset */ /* 1.353 walking away: map turns heading-up, arrow back */
        else{const _front2=smHeading-((_mp2&&_mp2._fyBase!=null)?_mp2._fyBase:0);
          _tgtDev=(((_front2-_pinBase2+540)%360)-180)}
      }
@@ -1040,8 +1071,9 @@ function applyHeadingUp(){if(!headingUp||!mapObj)return;
         heavy/slow both ways): walking 1.4->0.7, sitting 0.18->0.12. */
      const _tgtU=applyHeadingUp._devB+(((_tgtDev-applyHeadingUp._devB+540)%360)-180);
      const _dtB=Math.min(0.5,Math.max(0,(now-(applyHeadingUp._devBTs||now))/1000));applyHeadingUp._devBTs=now; /* 1.353 no dt floor */
-     let _stepB=(_tgtU-applyHeadingUp._devB)*(1-Math.exp(-_dtB/(_walk2?(Math.abs(_tgtU)<Math.abs(applyHeadingUp._devB)?0.45:0.7):0.12))); /* 1.354 return slew a little faster than deviation slew */
-     const _capB=(_walk2?55:130)*_dtB; /* 1.358 spin cap: state can never whirl faster than a real turn, sitting stays responsive */
+     const _bigDev=Math.abs(_tgtU)>=90||Math.abs(applyHeadingUp._devB)>=90; /* 1.359 reverse-scale deviation slews promptly, small deviation unchanged */
+     let _stepB=(_tgtU-applyHeadingUp._devB)*(1-Math.exp(-_dtB/(_walk2?(_bigDev?0.4:(Math.abs(_tgtU)<Math.abs(applyHeadingUp._devB)?0.45:0.7)):0.12))); /* 1.354 return slew a little faster than deviation slew */
+     const _capB=(_walk2?(_bigDev?90:55):130)*_dtB; /* 1.358 spin cap: state can never whirl faster than a real turn, sitting stays responsive; 1.359 reverse cap 90 (a real 180 turn in ~2 s), dance guard unchanged */
      if(_stepB>_capB)_stepB=_capB;else if(_stepB<-_capB)_stepB=-_capB;
      applyHeadingUp._devB+=_stepB;
      applyHeadingUp._devB=((applyHeadingUp._devB+540)%360)-180; /* 1.358 normalize: unwrapped state can never accumulate full turns */
@@ -3473,6 +3505,21 @@ function updatePtr(){
         ptr._fyDev=side*Math.max(19,Math.min(30,Math.abs(ev!=null?ev:19)));
         const a=ptr._fyDev*Math.PI/180;
         ptr._devVec={x:Math.sin(a),y:Math.cos(a),ts:nowT};devSm=Math.abs(a*180/Math.PI)};
+      /* 1.359 reverse override (measured: colour judge stayed green
+         3.5 s into a walking reverse — travel chords + corridor +
+         corroboration timers — so map/arrow/line could not respond;
+         rotation itself then took ~1.3 s to 90 deg). A smoothed
+         front deviation >=80 deg sustained 300 ms while walking is
+         a real turn away: swing peaks ~35, compass offset ~18, the
+         dance case faces the pin, borrow trap holds phone at pin —
+         none can reach 80. Fire yellow at once and latch reverse
+         rotation in the same frame. */
+      {const _revWalk=moving||ptr._walkEvidence||(typeof dispWalking!=='undefined'&&dispWalking)||(ptr._corrWalkTs&&nowT-ptr._corrWalkTs<2500);
+       if(_revWalk&&phS!=null&&Math.abs(phS)>=80){
+         if(!ptr._revYSince)ptr._revYSince=nowT;
+         if(nowT-ptr._revYSince>=300){ptr._fyHold=Math.sign(phS);pinYellow(Math.sign(phS));
+           if(typeof applyHeadingUp!=='undefined')applyHeadingUp._revLatch=true}
+       }else ptr._revYSince=0}
       if(ptr._fyHold){
         const side=ptr._fyHold;
         /* Hold while the deviation itself persists: phone front
