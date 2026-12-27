@@ -101,7 +101,7 @@ function applyStaticLang(){
    1.143, so the exact-match walker missed it at every version bump and
    the footer never translated. The walker skips #appFooter (above) and
    footerPaint owns its text in both languages. */
-const APP_VERSION='1.360';
+const APP_VERSION='1.352';
 function footerPaint(){const f=$('appFooter');if(f)f.textContent=L('الحارس ','The Guardian ')+APP_VERSION+L(' — مشروع مجاني لكل إنسان، في كل بلد.',' — a free project for every human, in every country.')}
 function localizeStyle(st){
   if(uiLang!=='en'||!st)return st;
@@ -703,7 +703,7 @@ function applyHeadingUp(){if(!headingUp||!mapObj)return;
      and the band to 3 deg, symmetric right/left. Straight
      (green), sitting (1.276 freeze) and no-target follow keep
      tau 1.0 exactly as before. */
-  let tauSm=phoneFront?((typeof dispWalking!=='undefined'&&dispWalking)?0.6:0.22):1.0 /* 1.353: sitting tau 0.07->0.22, compass jitter no longer drives map/arrow */ /* 1.349 (Hilal: map rotation response slow heading to pin and deviating; make it coordinated with phone front): sitting front tau 0.15->0.07, walking front tau stays 0.6 (swing input) — desired follows his front at once; swing still cannot rotate map (blend+gate below) */; /* 1.347: walking front tau 0.9->0.6 (desired walking is true travel deviation below, so swing cannot chase) */ /* 1.323: sitting tau 0.35->0.2 (see judge note in updatePtr); walking 0.9 untouched */ /* 1.306: ONE stable phone-front rule, no sitting restriction: tau 0.9 damps compass swing (54-96 deg in his walking video) while a sustained turn still rotates the map. 1.322 (Hilal sitting: direction good, but deviating right the map response/rotation is a little slow): sitting there is no walking swing to damp, so the front smoothing quickens to tau 0.35 only while not walking; walking keeps tau 0.9 exactly as the good 1.312. Same rule, same desired bearing, only the lag differs. Measured: sitting 30 deg turn reaches 90% in 0.48 s (was: never, stopping at 26.9), walking swing travel identical. */
+  let tauSm=phoneFront?((typeof dispWalking!=='undefined'&&dispWalking)?0.6:0.07):1.0 /* 1.349 (Hilal: map rotation response slow heading to pin and deviating; make it coordinated with phone front): sitting front tau 0.15->0.07, walking front tau stays 0.6 (swing input) — desired follows his front at once; swing still cannot rotate map (blend+gate below) */; /* 1.347: walking front tau 0.9->0.6 (desired walking is true travel deviation below, so swing cannot chase) */ /* 1.323: sitting tau 0.35->0.2 (see judge note in updatePtr); walking 0.9 untouched */ /* 1.306: ONE stable phone-front rule, no sitting restriction: tau 0.9 damps compass swing (54-96 deg in his walking video) while a sustained turn still rotates the map. 1.322 (Hilal sitting: direction good, but deviating right the map response/rotation is a little slow): sitting there is no walking swing to damp, so the front smoothing quickens to tau 0.35 only while not walking; walking keeps tau 0.9 exactly as the good 1.312. Same rule, same desired bearing, only the lag differs. Measured: sitting 30 deg turn reaches 90% in 0.48 s (was: never, stopping at 26.9), walking swing travel identical. */
   if(!phoneFront&&navTarget&&typeof ptrGreen!=='undefined'&&!ptrGreen&&
     typeof dispWalking!=='undefined'&&dispWalking){
     /* Fast only while the turn continues the same way; a
@@ -807,14 +807,14 @@ function applyHeadingUp(){if(!headingUp||!mapObj)return;
        detector, no extra delay beyond the walking detection he
        already approved in 1.275. */
     /* 1.306: no stationary variable — sitting restriction deleted whole. */
-    { /* 1.353: pin-base bearing smoothed at every range, so green desired never chases displayed-dot wander far from the pin */
+    if(near){
       const key=navTarget.lat+','+navTarget.lng;
       if(applyHeadingUp._tbSm==null||applyHeadingUp._tbKey!==key||
          Math.abs(((tb-applyHeadingUp._tbSm+540)%360)-180)>60){
         applyHeadingUp._tbSm=tb;applyHeadingUp._tbKey=key;applyHeadingUp._tbTs=now}
       const dtTb=Math.min(0.5,Math.max(0.001,(now-(applyHeadingUp._tbTs||now))/1000));
       applyHeadingUp._tbTs=now;
-      const tauTb=dd<12?0.9:(dd<25?0.5:(dd<60?0.4:(dd<150?0.5:0.8))); /* 1.267 near; 1.353 far 0.8 */
+      const tauTb=dd<12?0.9:(dd<25?0.5:(dd<60?0.4:0.3)); /* 1.267: slower smoothing very near, against GPS wander */
       applyHeadingUp._tbSm=(applyHeadingUp._tbSm+
         (((tb-applyHeadingUp._tbSm+540)%360)-180)*(1-Math.exp(-dtTb/tauTb))+360)%360;
       band=dd<12?Math.min(6,Math.max(3,Math.atan2(Math.max(acc,4),dd)*180/Math.PI/4))
@@ -827,9 +827,7 @@ function applyHeadingUp(){if(!headingUp||!mapObj)return;
         else desired=applyHeadingUp._tbSm;
         proof=0;rate=60}
       else{desired=applyHeadingUp._tbSm+(typeof ptrDevSigned==='undefined'?(((smHeading-applyHeadingUp._tbSm+540)%360)-180):(ptrDevSigned||0));band=3;proof=0;rate=60}
-    }
-    if(near){/* desired set above */}
-    else if(typeof ptrGreen!=='undefined'&&ptrGreen){ /* 1.306: sitting restriction removed (Hilal's diagnosis checked: stationary branch froze desired pin-up sitting; phone-front rule below now governs sitting exactly as walking) */
+    }else if(typeof ptrGreen!=='undefined'&&ptrGreen){ /* 1.306: sitting restriction removed (Hilal's diagnosis checked: stationary branch froze desired pin-up sitting; phone-front rule below now governs sitting exactly as walking) */
       if(typeof ptrLockBrg!=='undefined'&&ptrLockBrg!=null){desired=ptrLockBrg;band=2}
       else{desired=tb;
         band=Math.min(12,Math.max(2.5,Math.atan2(Math.max(acc,4),dd)*180/Math.PI));}
@@ -855,7 +853,7 @@ function applyHeadingUp(){if(!headingUp||!mapObj)return;
        ~7 deg, chord noise likewise; constant deviation passes
        whole. Rotation gate below (16/8) keeps swing off the map. */
     {const _mp0=document.getElementById('mePtr');
-     const _walk0=(typeof dispWalking!=='undefined'&&dispWalking)||(_mp0&&(_mp0._movingJudge||_mp0._walkEvidence||(_mp0._corrWalkTs&&now-_mp0._corrWalkTs<4000))); /* 1.353 blend keeps tracking through detector dropout */
+     const _walk0=(typeof dispWalking!=='undefined'&&dispWalking)||(_mp0&&_mp0._corrWalkTs&&now-_mp0._corrWalkTs<4000);
      if(_walk0){
        const _pb0=(typeof ptrLockBrg!=='undefined'&&ptrLockBrg!=null)?ptrLockBrg
          :(near&&applyHeadingUp._tbSm!=null?applyHeadingUp._tbSm
@@ -869,7 +867,7 @@ function applyHeadingUp(){if(!headingUp||!mapObj)return;
        const _key0=navTarget.lat+','+navTarget.lng;
        if(!applyHeadingUp._devSm||applyHeadingUp._devKey!==_key0){applyHeadingUp._devSm={x:_vx0,y:_vy0};applyHeadingUp._devKey=_key0;applyHeadingUp._devTs=now;applyHeadingUp._rotOn=false}
        const _dt0=Math.min(0.5,Math.max(0.001,(now-(applyHeadingUp._devTs||now))/1000));applyHeadingUp._devTs=now;
-       const _a0=1-Math.exp(-_dt0/2.0); /* 1.354 blend tau stays 2.0 (1.354 trial 1.2 let swing in: range 18.9->22.2, slower t90 — reverted; speed from gate/target/glide) */
+       const _a0=1-Math.exp(-_dt0/2.0); /* 1.349: blend tau stays 2.0 — swing peak ~7deg never opens gate below; speed comes after gate */
        applyHeadingUp._devSm.x+=(_vx0-applyHeadingUp._devSm.x)*_a0;
        applyHeadingUp._devSm.y+=(_vy0-applyHeadingUp._devSm.y)*_a0;
      }}
@@ -961,132 +959,6 @@ function applyHeadingUp(){if(!headingUp||!mapObj)return;
         }
       }else desired=_pinBase+(((_front-_pinBase+540)%360)-180);
       band=_walkingNow?0.75:0.25;proof=0;rate=90 /* 1.348 yellow stop band walking 1.5->0.75, sitting 0.6->0.25 */} /* 1.323: sitting deviated band 1.5->0.6 deg (arrow/line settle on the true deviation, not 1.5 deg short) and no second proof sitting — the colour judge already proved the deviation, a further 250 ms only delayed the map; walking band 3 + proof 600 exactly as 1.312 */ /* 1.308: fast-yellow hold is already sustained proof — map rotates at once, no second 600 ms wait */ /* 1.322: sitting deviated, stop band 3 -> 1.5 deg (the glide stopped a full 3 deg short, the unfinished tail he felt) and proof 600 -> 250 ms; walking keeps band 3 + proof 600 exactly as 1.312, symmetric right/left */ /* 1.306 stable literal phone front, deviated only since 1.308 */
-    /* 1.353 (Hilal urgent: arrow, line and map rotation unstable,
-       direction not parallel to the pin). Measured on 1.352 trace
-       replay: deviated walking WITH phone swing, map range
-       51-62 deg and travel ~500 deg/15 s — once the rotation gate
-       opened, desired became the phone FRONT deviation (1.349),
-       so swing and compass offset drove the map and the arrow
-       counter-swung; offset+deviated settled at 47.9 deg for a
-       true 30 deg travel deviation. Straight swing with worse
-       GPS opened the gate too (map range 53 deg, green 0.81).
-       Sitting, tau 0.07 + glide 0.06 chased compass jitter
-       (map travel 308 deg/15 s). ONE continuous deviation state
-       now drives the bearing, never switching source abruptly:
-       green target deviation 0 (pin-up on the smoothed pin
-       bearing); yellow walking target is the TRUE travel
-       deviation (ptrDevSigned, travel witnesses only — swing
-       and compass offset cannot enter); yellow sitting target
-       is the baseline-corrected front deviation (turning the
-       phone is the deviation sitting, 1.323/1.328 kept). The
-       state slews to its target (tau 0.45 walking, 0.3 sitting)
-       across green/yellow flips, so a colour flip moves the
-       map by the true deviation only, gradually. Arrow aim is
-       pin bearing minus live map bearing same frame (1.305),
-       exactly parallel to the dashed line; line, arrow and
-       pin stay one direction. */
-    {const _mp2=document.getElementById('mePtr');
-     const _walk2=(typeof dispWalking!=='undefined'&&dispWalking)||(_mp2&&(_mp2._movingJudge||_mp2._walkEvidence||(_mp2._corrWalkTs&&now-_mp2._corrWalkTs<4000))); /* 1.353: detector dropout must not switch map to sitting front rule mid-walk */
-     const _pinBase2=(typeof ptrLockBrg!=='undefined'&&ptrLockBrg!=null)?ptrLockBrg
-       :(applyHeadingUp._tbSm!=null?applyHeadingUp._tbSm
-       :brg(((typeof dispLoc!=='undefined'&&dispLoc)?dispLoc:myLoc).lat,((typeof dispLoc!=='undefined'&&dispLoc)?dispLoc:myLoc).lng,navTarget.lat,navTarget.lng));
-     const _key2=navTarget.lat+','+navTarget.lng;
-     if(applyHeadingUp._devBKey!==_key2){applyHeadingUp._devBKey=_key2;applyHeadingUp._devB=0;applyHeadingUp._devBTs=now}
-     let _tgtDev=0;
-     /* 1.354 trial: rotating while green delayed yellow 3.5->6.4 s and
-        moved straight-noise map 0->6.7 deg — reverted; green target 0. */
-     if(typeof ptrGreen!=='undefined'&&ptrGreen&&Math.abs(((smHeading-_pinBase2+540)%360)-180)<=65){applyHeadingUp._revLatch=false;applyHeadingUp._revSince=0} /* 1.359 green clears reverse latch only when front truly back; a green flicker mid-reverse cannot drop the latch (rebound) */
-     if(!(typeof ptrGreen!=='undefined'&&ptrGreen)){
-       if(_walk2){/* gate: blend (front+travel, tau 2) proves a real
-           deviation and travel agrees same-sign; swing/noise alone
-           never rotates the map, proven deviation rotates by the
-           true travel angle only */
-         const _blend2=applyHeadingUp._devSm?Math.atan2(applyHeadingUp._devSm.x,applyHeadingUp._devSm.y)*180/Math.PI:0;
-         const _blendMag=applyHeadingUp._devSm?Math.hypot(applyHeadingUp._devSm.x,applyHeadingUp._devSm.y):0; /* 1.358 dance guard: front+travel vectors cancelling leave a near-zero blend whose angle spins meaningless (Hilal video: compass steady, map full rotations; trace 507deg/25s) */
-         const _frontDev2=((smHeading-_pinBase2+540)%360)-180;
-         /* 1.359 (Hilal: reversing so the pin is behind, map/arrow/line
-            response delayed with rebound in arrow/line). Measured 1.358
-            walking reverse: 11.0 s to 90 deg, 13.2 s to 170 — the
-            front+travel blend vector cancels through the turn (tau 2.0),
-            its magnitude gate stays shut and the travel chords lag, so
-            the target crawled; gate close/reopen then retreated the
-            target toward pin-up and back (arrow/line rebound). A front
-            deviation past 95 deg sustained 400 ms walking is a real
-            turn away (swing peaks ~35, dance case front faces the pin
-            so never triggers): latch reverse mode, target is the
-            vector-smoothed front deviation (tau 0.55, swing attenuated,
-            seam-safe), corrected to the blend once it is reliable and
-            agrees. Latch holds until the front truly returns (<=65)
-            or green, so the target never retreats mid-reverse. */
-         {const _fr=_frontDev2*Math.PI/180;
-          if(!applyHeadingUp._frontSm||now-applyHeadingUp._frontSm.ts>1000)applyHeadingUp._frontSm={x:Math.sin(_fr),y:Math.cos(_fr),ts:now}; /* 1.359 stale front seed (green period) reseeds at current front, no lag/rebound */
-          const _dtF=Math.min(0.5,Math.max(0,(now-applyHeadingUp._frontSm.ts)/1000));applyHeadingUp._frontSm.ts=now;
-          const _aF=1-Math.exp(-_dtF/1.0); /* 1.359 tau 0.55 let hand swing rebound the settled reverse target 16.8 deg; 1.0 attenuates swing, latch+state slew keep promptness */
-          applyHeadingUp._frontSm.x+=(Math.sin(_fr)-applyHeadingUp._frontSm.x)*_aF;
-          applyHeadingUp._frontSm.y+=(Math.cos(_fr)-applyHeadingUp._frontSm.y)*_aF;
-          if(Math.abs(_frontDev2)>=95){if(!applyHeadingUp._revSince)applyHeadingUp._revSince=now;
-            if(now-applyHeadingUp._revSince>=400)applyHeadingUp._revLatch=true}
-          else applyHeadingUp._revSince=0;
-          if(Math.abs(_frontDev2)<=65)applyHeadingUp._revLatch=false;
-          if(applyHeadingUp._revLatch&&Math.abs(_frontDev2)<140){if(!applyHeadingUp._revDropSince)applyHeadingUp._revDropSince=now;
-            if(now-applyHeadingUp._revDropSince>=1000)applyHeadingUp._revLatch=false} /* 1.359 sustained move away from reverse unlatches; swing around 180 (min ~160) never does */
-          else applyHeadingUp._revDropSince=0}
-         const _trav2=(_mp2&&_mp2._travelLarge&&typeof ptrDevSigned!=='undefined'&&ptrDevSigned!=null)?ptrDevSigned:((_mp2&&_mp2._mapVec)?Math.atan2(_mp2._mapVec.x,_mp2._mapVec.y)*180/Math.PI:0); /* 1.353 travel-only: fast-yellow floor cannot satisfy its own gate */
-         /* 1.354: agreement is circular, not sign equality — at the
-            pin-behind seam blend +179 and travel -179 are the SAME
-            direction; sign equality flickered the gate there. Gate
-            sustain stays 1500 ms (trial 800 opened on straight noise), gate stays 14 deg (trial 11/400 opened on straight noise) (Hilal: rotation heavy/slow deviating
-            and returning); blend tau 2.0 still keeps swing/noise out. */
-         if(_blendMag>=0.75&&Math.abs(_blend2)>=14&&Math.abs(((_trav2-_blend2+540)%360)-180)<75&&Math.abs(((_frontDev2-_blend2+540)%360)-180)<80 /* 1.358: blend magnitude + front agreement required — contradictory witnesses (facing pin, travel opposite) can never open rotation; map stays pin-up with his front, arrow to pin */){
-           if(!applyHeadingUp._devGateSince)applyHeadingUp._devGateSince=now;
-           if(now-applyHeadingUp._devGateSince>=1500)applyHeadingUp._devGate=true;
-         }else{applyHeadingUp._devGateSince=0;
-           if(Math.abs(_blend2)<=9||_blendMag<0.55)applyHeadingUp._devGate=false} /* 1.358 unreliable blend closes gate, target returns pin-up, no dance */
-         {const _tr=_trav2*Math.PI/180;
-           if(!applyHeadingUp._travSm)applyHeadingUp._travSm={x:Math.sin(_tr),y:Math.cos(_tr),ts:now}; /* 1.358 travSm seeded unit; updates below only from reliable travel */
-           const _dtT=Math.min(0.5,Math.max(0,(now-applyHeadingUp._travSm.ts)/1000));applyHeadingUp._travSm.ts=now;
-           const _aT=1-Math.exp(-_dtT/2.5);
-           applyHeadingUp._travSm.x+=(Math.sin(_tr)-applyHeadingUp._travSm.x)*_aT;
-           applyHeadingUp._travSm.y+=(Math.cos(_tr)-applyHeadingUp._travSm.y)*_aT;
-           const _travSm=Math.atan2(applyHeadingUp._travSm.x,applyHeadingUp._travSm.y)*180/Math.PI;
-           _tgtDev=applyHeadingUp._devGate?(Math.abs(_blend2)>=55?_blend2:Math.sign(_blend2)*Math.min(Math.abs(_blend2),Math.max(Math.abs(_travSm)+6,Math.abs(_blend2)-3))):0;
-           if(applyHeadingUp._revLatch){const _frontSmDev=Math.atan2(applyHeadingUp._frontSm.x,applyHeadingUp._frontSm.y)*180/Math.PI;
-             _tgtDev=(_blendMag>=0.75&&Math.abs(((_blend2-_frontSmDev+540)%360)-180)<45)?_blend2:_frontSmDev;
-             if(Math.abs(_tgtDev)<Math.min(Math.abs(applyHeadingUp._devB),180))_tgtDev=Math.sign(_tgtDev||applyHeadingUp._devB)*Math.min(Math.abs(applyHeadingUp._devB),180)} /* 1.359 latched target magnitude never retreats below state reached (blend lag switching back was the rebound: peak 180, retreat 20, return); unlatch above releases it */ /* 1.359 latched reverse: prompt front target, blend-corrected settle, no gate-close retreat/rebound */}} /* 1.354 gate-proven target is blend capped by long-smoothed travel+6: instant trav cap waited on chord spikes (first80 9.7s), raw blend settled 38.8 on true 30 with compass offset */ /* 1.353 walking away: map turns heading-up, arrow back */
-       else{const _front2=smHeading-((_mp2&&_mp2._fyBase!=null)?_mp2._fyBase:0);
-         _tgtDev=(((_front2-_pinBase2+540)%360)-180)}
-     }
-     if(_tgtDev>180)_tgtDev=180;else if(_tgtDev<-180)_tgtDev=-180;
-     /* 1.360: stopped facing the pin, stale walk evidence must not
-        hold an old deviation/bearing (screenshot: east/east yet
-        north-up). Target pin-up at once; state slew below remains
-        smooth and capped, so no snap/dance/rebound. */
-     if(!(typeof dispWalking!=='undefined'&&dispWalking)&&!(_mp2&&_mp2._movingJudge)&&
-        Math.abs(((smHeading-_pinBase2+540)%360)-180)<=10){
-       _tgtDev=0;applyHeadingUp._revLatch=false;applyHeadingUp._devGate=false}
-     /* 1.354 (Hilal video: after reversing so the pin is behind him,
-        arrow and indicator flip automatically). Verified cause: the
-        deviation state was a SCALAR EMA across the +/-180 seam —
-        target +179 flipping to -179 (same direction, compass jitter
-        at exactly opposite) slewed the state back through 0, so map
-        and arrow spun/flipped pin-up by themselves (trace replay:
-        sitting reverse map travel 579 deg, walking away 816 deg).
-        The target is now unwrapped to the equivalent angle nearest
-        the current state, so +179 -> -179 continues to 181 and the
-        pin stays behind, arrow back, stable; returning to green
-        target 0 still slews home. Tau lightened (Hilal: rotation
-        heavy/slow both ways): walking 1.4->0.7, sitting 0.18->0.12. */
-     const _tgtU=applyHeadingUp._devB+(((_tgtDev-applyHeadingUp._devB+540)%360)-180);
-     const _dtB=Math.min(0.5,Math.max(0,(now-(applyHeadingUp._devBTs||now))/1000));applyHeadingUp._devBTs=now; /* 1.353 no dt floor */
-     const _bigDev=Math.abs(_tgtU)>=90||Math.abs(applyHeadingUp._devB)>=90; /* 1.359 reverse-scale deviation slews promptly, small deviation unchanged */
-     let _stepB=(_tgtU-applyHeadingUp._devB)*(1-Math.exp(-_dtB/(_walk2?(_bigDev?0.4:(Math.abs(_tgtU)<Math.abs(applyHeadingUp._devB)?0.45:0.7)):0.12))); /* 1.354 return slew a little faster than deviation slew */
-     const _capB=(_walk2?(_bigDev?90:55):130)*_dtB; /* 1.358 spin cap: state can never whirl faster than a real turn, sitting stays responsive; 1.359 reverse cap 90 (a real 180 turn in ~2 s), dance guard unchanged */
-     if(_stepB>_capB)_stepB=_capB;else if(_stepB<-_capB)_stepB=-_capB;
-     applyHeadingUp._devB+=_stepB;
-     applyHeadingUp._devB=((applyHeadingUp._devB+540)%360)-180; /* 1.358 normalize: unwrapped state can never accumulate full turns */
-     applyHeadingUp._walk2=_walk2;
-     desired=_pinBase2+applyHeadingUp._devB;
-     band=0.6;proof=0;rate=90;}
   }
   if(mapObj.getBearing)lastBearingApplied=mapObj.getBearing(); /* 1.306: judge from the map's ACTUAL bearing, never a stale/frozen applied value */
   const err=((desired-lastBearingApplied+540)%360)-180;
@@ -1113,8 +985,8 @@ function applyHeadingUp(){if(!headingUp||!mapObj)return;
      meant slow rotation): tau 0.25 s, cap rate*dt, dt up to
      0.25 s so a call after a pause catches up at once.
      Near (<100 m) keeps its proven 1.262 step exactly. */
-  if(phoneFront){const dtSt=Math.min(0.05,Math.max(0,applyHeadingUp._ts?(now-applyHeadingUp._ts)/1000:0.016)); /* 1.353: dt cap 0.25->0.05, no catch-up snap after zoom/pause; rAF retry carries the glide */
-    step=err*(1-Math.exp(-dtSt/(applyHeadingUp._walk2?0.12:0.07)));cap=140*dtSt /* 1.354 lighter glide both ways, still one smooth sweep */ /* 1.353 glide tau 0.06->0.18, cap 180->90 deg/s: one smooth sweep, no jitter chase, no zoom-end snap; arrow counter-rotates same frame */} /* 1.347 walking glide tau 0.25->0.15 */ /* 1.306 stable glide to phone front, no swing chase; 1.323 sitting glide tau 0.25->0.15, walking untouched */
+  if(phoneFront){const dtSt=Math.min(0.25,Math.max(0.001,applyHeadingUp._ts?(now-applyHeadingUp._ts)/1000:0.016));
+    step=err*(1-Math.exp(-dtSt/0.06));cap=180*dtSt /* 1.349 glide tau 0.12->0.06, cap 120->180 deg/s: map sweeps with phone front, arrow/line counter-rotate same frame */} /* 1.347 walking glide tau 0.25->0.15 */ /* 1.306 stable glide to phone front, no swing chase; 1.323 sitting glide tau 0.25->0.15, walking untouched */
   else if(near){const dtSt=Math.min(0.05,Math.max(0.001,applyHeadingUp._ts?(now-applyHeadingUp._ts)/1000:0.016));
     step=err*(1-Math.exp(-dtSt/0.2));cap=2.5}
   else{const dtSt=Math.min(0.25,Math.max(0.001,applyHeadingUp._ts?(now-applyHeadingUp._ts)/1000:0.016));
@@ -1125,7 +997,7 @@ function applyHeadingUp(){if(!headingUp||!mapObj)return;
   try{if(mapObj.setBearing)mapObj.setBearing(lastBearingApplied);
       else mapObj.easeTo({bearing:lastBearingApplied,duration:120})}catch(e){}
   bearingAnimN=0; /* 1.301: applied step resets the retry budget — no accumulation across deviations */
-  if(typeof updatePtr==='function')updatePtr();if(typeof keepNavArrowVisible==='function')keepNavArrowVisible(); /* 1.306: arrow counter-rotates to the pin in the same frame the map turns, sitting or walking; 1.360: bearing rotation cannot push it to the edge */
+  if(typeof updatePtr==='function')updatePtr(); /* 1.306: arrow counter-rotates to the pin in the same frame the map turns, sitting or walking */
   if(Math.abs(((desired-lastBearingApplied+540)%360)-180)>band)bearingRetry()}
 window.addEventListener('deviceorientation',e=>{if(e.alpha!=null){heading=360-e.alpha;scheduleAzRender()}});
 
@@ -2257,64 +2129,6 @@ let mapObj=null,mapSatMode=false,mapMarkers=[],mapUserMarker=null,mapStyleOk=fal
 let navTarget=null,navKind='place',navArrowMarker=null,navTgtMarker=null,navB=null;
 let journeyPin=null;
 function rotDart(){if(!navArrowMarker||navB==null||!mapObj)return;const sp=navArrowMarker.getElement().firstChild;if(sp)sp.style.transform='rotate('+(navB-mapObj.getBearing())+'deg)'}
-/* 1.360 (Hilal screenshot: phone east, pin east, arrow at the left
-   edge and map north-up). Two faults together: no camera follow kept
-   his arrow in view once the opening fit/bearing rotation moved it
-   to the edge, and stale travel/walk evidence could hold yellow and
-   an old bearing after he stopped facing the pin. Camera: while a
-   visible target is armed in heading-up mode, keep the arrow inside
-   a central safe box; recenter on the user/pin midpoint when both
-   still fit with padding, otherwise on the arrow itself. Gestures
-   and zoom are never fought. */
-function keepNavArrowVisible(force){
-  if(!mapObj||!navTarget||!myLoc||!headingUp||mapGesturing)return;
-  if(typeof curPage!=='undefined'&&curPage!=='map')return;
-  if(typeof navTargetHidden==='function'&&navTargetHidden())return;
-  if(mapObj.isZooming&&mapObj.isZooming())return;
-  const loc=(typeof dispLoc!=='undefined'&&dispLoc)?dispLoc:myLoc;
-  let pt,pin,w,h;
-  try{
-    pt=mapObj.project([loc.lng,loc.lat]);pin=mapObj.project([navTarget.lng,navTarget.lat]);
-    const c=mapObj.getCanvas?mapObj.getCanvas():null;
-    w=c&&(c.clientWidth||c.width);h=c&&(c.clientHeight||c.height);
-    if(!w||!h){const el=mapObj.getContainer&&mapObj.getContainer();w=el&&el.clientWidth;h=el&&el.clientHeight}
-  }catch(e){return}
-  if(!pt||!pin||!w||!h)return;
-  const safeX=w*0.18,safeY=h*0.20; /* arrow well off the edge; midpoint fit can keep pin visible too */
-  if(pt.x>=safeX&&pt.x<=w-safeX&&pt.y>=safeY&&pt.y<=h-safeY)return;
-  const now=Date.now();
-  if(!force&&now-(keepNavArrowVisible._ts||0)<350)return;
-  keepNavArrowVisible._ts=now;
-  /* Shift that would put the midpoint at screen centre; use it only
-     when both arrow and pin land inside 12% padding, else centre
-     the arrow so it can never sit on the edge. */
-  const mx=(pt.x+pin.x)/2,my=(pt.y+pin.y)/2;
-  const dx=mx-w/2,dy=my-h/2;
-  const fits=Math.abs(pt.x-dx-w/2)<=w*0.38&&Math.abs(pin.x-dx-w/2)<=w*0.38&&
-             Math.abs(pt.y-dy-h/2)<=h*0.38&&Math.abs(pin.y-dy-h/2)<=h*0.38;
-  if(Math.abs(dx)<3&&Math.abs(dy)<3)return; /* already midpoint-centred: no repeat jump/loop */
-  if(!fits&&Math.abs(pt.x-w/2)<3&&Math.abs(pt.y-h/2)<3)return; /* arrow already centred */
-  const center=fits?[(loc.lng+navTarget.lng)/2,(loc.lat+navTarget.lat)/2]:[loc.lng,loc.lat];
-  try{
-    if(mapObj.jumpTo)mapObj.jumpTo({center:center,zoom:mapObj.getZoom(),bearing:mapObj.getBearing()});
-    else if(mapObj.easeTo)mapObj.easeTo({center:center,zoom:mapObj.getZoom(),bearing:mapObj.getBearing(),duration:250});
-  }catch(e){}
-}
-/* 1.360 (Hilal: after closing and reopening it returned as before —
-   arrow at the left edge, map north-up while phone and pin are east;
-   initially bad, then good). Cause: reopening the map never re-ran
-   the heading judge/bearing/camera: azimuth pushes only on change
-   and sitting fixes throttle, so nothing corrected the opening
-   north-up fit until he moved. One ordered resync on every map
-   open/reopen, flight end, heading-up toggle and visibility return:
-   judge first, then bearing from the map's ACTUAL bearing, then
-   arrow+line, then camera keeps the arrow off the edge. */
-function resyncHeadingUp(){
-  if(!headingUp||!mapObj)return;
-  if(typeof curPage!=='undefined'&&curPage!=='map')return;
-  if(mapObj.isZooming&&mapObj.isZooming()){azDeferred=true;return}
-  try{updatePtr();applyHeadingUp();updatePtr();renderNavLine();keepNavArrowVisible(true)}catch(e){}
-}
 /* 1.223 (Hilal's spec, 2026-12-04): the screen stays awake ONLY while
    the map page is open AND a navigation target is armed — leaving the
    map or backgrounding the app lets the screen sleep again. The
@@ -2341,7 +2155,6 @@ function syncWakeLock(){
   }catch(e){wlPending=false}
 }
 document.addEventListener('visibilitychange',syncWakeLock);
-document.addEventListener('visibilitychange',()=>{if(!document.hidden)setTimeout(resyncHeadingUp,60)}); /* 1.360 return from close/background resyncs */
 window.addEventListener('pagehide',wlRelease);
 function openMap(){
   /* 1.275 (Hilal's order: «نظام الخط المتقطع طبّقيه لكل الأوضاع —
@@ -2359,8 +2172,6 @@ function openMap(){
       if(navKind==='w')hideAllPlacePins();else focusPlaceAt(t.lat,t.lng)}
   }
   showPage('map');
-  if(typeof requestAnimationFrame==='function')requestAnimationFrame(resyncHeadingUp);
-  setTimeout(resyncHeadingUp,400); /* 1.360 reopen resync even if phone still */
 }
 // 1.145 (Hilal, field report 2026-11-24): walking back to his start pin, the
 // map opened on an unpainted view — roads cream-empty, satellite all black —
@@ -2460,7 +2271,6 @@ function openMapAt(lat,lng,kind){
     try{renderArrow();renderHomeArrow()}catch(_){}
     ptrKey='';smHeading=null;calmBeyondSince=0;calmBeyondDir=0;bearingAnimN=0;
     applyHeadingUp._tbSm=null;applyHeadingUp._tbKey='';applyHeadingUp._ts=0;
-    applyHeadingUp._devB=0;applyHeadingUp._devBKey='';applyHeadingUp._revLatch=false;applyHeadingUp._devGate=false;applyHeadingUp._rotOn=false;applyHeadingUp._devSm=null;applyHeadingUp._frontSm=null;applyHeadingUp._travSm=null; /* 1.360 fresh entry: no stale deviation/reverse state from before close */
     headAnchor=null;gameAnchor=null;gatedHeading=null;
     headStableVal=null;gameStableVal=null;
   }
@@ -2494,9 +2304,8 @@ function openMapAt(lat,lng,kind){
       if(myLoc&&hav(myLoc.lat,myLoc.lng,lat,lng)>400){
         let cam=null;
         try{cam=mapObj.cameraForBounds([[myLoc.lng,myLoc.lat],[lng,lat]],{padding:110,maxZoom:14})}catch(e){}
-        const _flyB=(headingUp&&myLoc)?brg(myLoc.lat,myLoc.lng,lat,lng):mapObj.getBearing(); /* 1.360 opening flight lands pin-up in heading-up mode, not north-up */
-        if(cam&&cam.center)mapObj.flyTo({center:cam.center,zoom:Math.min(cam.zoom,14),bearing:_flyB});
-        else mapObj.flyTo({center:[lng,lat],zoom:14,bearing:_flyB});
+        if(cam&&cam.center)mapObj.flyTo({center:cam.center,zoom:Math.min(cam.zoom,14),bearing:mapObj.getBearing()}); /* 1.350: zoom flight keeps the live bearing — arrow/line never rotate from a zoom change */
+        else mapObj.flyTo({center:[lng,lat],zoom:14,bearing:mapObj.getBearing()});
         /* 1.192: verify + repaint the moment the flight ends (moveend),
            with a 900 ms fallback timer. 1.191 waited a flat 1800 ms —
            when the first flight settled unpainted on this WebView, that
@@ -2507,14 +2316,13 @@ function openMapAt(lat,lng,kind){
           if(!mapObj||curPage!=='map')return;
           let inside=false;
           try{inside=mapObj.getBounds().contains([lng,lat])}catch(e){}
-          if(!inside){try{mapObj.flyTo({center:[lng,lat],zoom:14,bearing:(headingUp&&myLoc)?brg(myLoc.lat,myLoc.lng,lat,lng):mapObj.getBearing()})}catch(e){}}
-          resyncHeadingUp(); /* 1.360 flight end: bearing/arrow/camera truthful at once */
+          if(!inside){try{mapObj.flyTo({center:[lng,lat],zoom:14,bearing:mapObj.getBearing()})}catch(e){}}
           try{mapObj.triggerRepaint()}catch(e){}
         };
         try{mapObj.once('moveend',verify)}catch(e){}
         setTimeout(verify,900);
       }
-      else mapObj.flyTo({center:[lng,lat],zoom:Math.max(mapObj.getZoom(),14),bearing:(headingUp&&myLoc)?brg(myLoc.lat,myLoc.lng,lat,lng):mapObj.getBearing()});
+      else mapObj.flyTo({center:[lng,lat],zoom:Math.max(mapObj.getZoom(),14),bearing:mapObj.getBearing()});
       updateNav();renderCompass();healMapSoon();}
     else if(n>72&&iv)clearInterval(iv);
   };
@@ -2740,7 +2548,7 @@ function initMap(){
         center:myLoc?[myLoc.lng,myLoc.lat]:[57.83,22.38],zoom:11,
         attributionControl:false /* 1.246: no info button/text on the map (roads + satellite) at Hilal's order; source credit stays in the text below the map */,minZoom:7,maxZoom:18});
       mapObj.addControl(new maplibregl.NavigationControl({showCompass:false}));
-      mapObj.on('load',()=>{mapStyleOk=true;renderMapPlaces();renderMapUser();resyncHeadingUp()});
+      mapObj.on('load',()=>{mapStyleOk=true;renderMapPlaces();renderMapUser()});
       mapObj.once('idle',()=>{warmSatTiles()}); /* 1.297 */
       mapObj.on('style.load',()=>{updateNav();renderMapUser();try{mapObj.once('idle',()=>{warmSatTiles()})}catch(e){}}); /* 1.297 re-warm */
       /* 1.350: arrow re-aims on EVERY rotate, gesturing or not —
@@ -2760,8 +2568,8 @@ function initMap(){
            or a flyTo zoom (programmatic zooms never set
            mapGesturing, so they used to skip the bearing resync). */
         if(mapGesturing)mapGesturing=false;
-        if(!(mapObj.isZooming&&mapObj.isZooming())&&(azDeferred||headingUp)){
-          azDeferred=false;updatePtr();applyHeadingUp();updatePtr();renderMapUser();renderNavLine();keepNavArrowVisible(true);scheduleAzRender()}})); /* 1.360 every flight/gesture end resyncs, not only deferred azimuth */
+        if(azDeferred&&!(mapObj.isZooming&&mapObj.isZooming())){
+          azDeferred=false;updatePtr();applyHeadingUp();updatePtr();renderMapUser();renderNavLine();scheduleAzRender()}}));
       // (1.100: the TEMP DIAGNOSTIC error box from the 1.81 blank-band
       // hunt was removed for good at Hilal's order — the hunt is over.)
 
@@ -2917,25 +2725,6 @@ function navTargetHidden(){
   return hidden;
 }
 let _placesSig=null;
-/* 1.357 (Hilal's screenshot): with another pin on the map, Hide did
-   not hide. The old handlers hid only the FIRST place matching
-   name+coordinates, so a second saved place standing at the very
-   same spot (pinned again on a later visit) stayed drawn there and
-   the pin looked unhidden; a stale editor flag could also make
-   renderMapPlaces return without repainting. One central hide now:
-   every saved place at the intended pin's coordinates hides (the
-   place stays saved, never deleted), a pin elsewhere is untouched,
-   the editor flag clears and the marker signature resets so the
-   repaint always happens. */
-function hidePlacePin(p){
-  const arr=(state.places||[]).map(q=>(q.lat===p.lat&&q.lng===p.lng)?{...q,hidden:true}:q);
-  GN&&GN.savePlaces(JSON.stringify(arr));state.places=arr;
-  placeEditOpen=false;_placesSig=null;
-  try{renderMapPlaces()}catch(_){}
-  try{renderPlaces()}catch(_){}
-  try{renderArrow()}catch(_){}
-  try{updateNav()}catch(_){} /* ring, line and numbers leave with the pin */
-}
 function renderMapPlaces(){
   if(!mapObj||placeEditOpen)return;
   /* 1.297: reopening the map rebuilt every pin marker (DOM +
@@ -2948,7 +2737,7 @@ function renderMapPlaces(){
   (state.places||[]).forEach(p=>{
     if(p.hidden)return;
     const el=document.createElement('div');el.className='pin';el.textContent='📍';
-    const pop=new maplibregl.Popup({offset:20,closeButton:false,closeOnClick:true,maxWidth:'195px'});
+    const pop=new maplibregl.Popup({offset:20,closeButton:false,closeOnClick:true,maxWidth:'250px'});
     const dv=document.createElement('div');dv.className='pinPop';
     dv.innerHTML='<div class="pinPopName">📍 '+p.name+'</div><div class="dim">'+placeSavedLabel(p)+'</div>';
     // 1.161 (Hilal): rename right here, at the pin — an inline editor in
@@ -2959,18 +2748,7 @@ function renderMapPlaces(){
       placeEditOpen=true;
       const inp=document.createElement('input');inp.className='pinNameInp';inp.value=p.name;
       const save=document.createElement('button');save.className='pinRen';save.textContent=L('حفظ','Save');
-      // 1.355 (Hilal's screenshot): pinning in direction mode opened
-      // this editor with Save alone — no way to hide/cancel. Hide sits
-      // beside Save; it closes without saving the typed name and hides
-      // the pin (place stays saved), exactly like the popup hide below.
-      const hide=document.createElement('button');hide.className='pinDel';hide.textContent=L('إخفاء من الخريطة','Hide from map');
-      const btns=document.createElement('div');btns.className='pinEditBtns';btns.appendChild(save);btns.appendChild(hide);
-      dv.innerHTML='';dv.appendChild(inp);dv.appendChild(btns);inp.focus();inp.select();
-      hide.addEventListener('click',ev=>{
-        ev.stopPropagation();ev.preventDefault();
-        try{pop.remove()}catch(_){}
-        hidePlacePin(p); /* 1.357: hides even with another pin standing */
-      });
+      dv.innerHTML='';dv.appendChild(inp);dv.appendChild(save);inp.focus();inp.select();
       save.addEventListener('click',ev=>{
         ev.stopPropagation();ev.preventDefault();
         placeEditOpen=false;
@@ -2996,9 +2774,16 @@ function renderMapPlaces(){
       // deletion lives in Saved Places alone, and showing the place
       // from a saved list un-hides it.
       e.stopPropagation();e.preventDefault();
+      const arr=(state.places||[]).slice();
+      let idx=arr.findIndex(q=>q.name===p.name&&q.lat===p.lat&&q.lng===p.lng);
+      if(idx<0)idx=arr.indexOf(p);
+      if(idx>=0)arr[idx]={...p,hidden:true};
+      GN&&GN.savePlaces(JSON.stringify(arr));state.places=arr;
       try{pop.remove()}catch(_){}
-      hidePlacePin(p); /* 1.357: hides even with another pin standing;
-                           1.251: the yellow ring leaves with it, at once */
+      try{renderMapPlaces()}catch(_){}
+      try{renderPlaces()}catch(_){}
+      try{renderArrow()}catch(_){}
+      try{updateNav()}catch(_){} // 1.251: the yellow ring leaves with the pin, at once
     });
     dv.appendChild(del);pop.setDOMContent(dv);
     const mk=new maplibregl.Marker({element:el,anchor:'bottom'}).setLngLat([p.lng,p.lat])
@@ -3119,7 +2904,6 @@ function renderMapUser(){
   renderHalo();
   updatePtr();
   renderNavLine();
-  keepNavArrowVisible(); /* 1.360: arrow stays visible/centred while navigating */
 }
 /* 1.273 (Hilal's order: «ابني الخط المتقطع من السهم إلى الدبوس
    بإتقان هذه المرة»). The dashed guide line from his arrow to the
@@ -3293,14 +3077,9 @@ function updatePtr(){
   {const ph0=phoneHeading();const now0=Date.now();
    if(ph0!=null){
      if(ptr._smPh==null){ptr._smPh=ph0;ptr._smPhTs=now0}
-     const dt0=Math.min(0.5,Math.max(0.001,(now0-(ptr._smPhTs||now0))/1000));ptr._smPhTs=now0;ptr._dt0=dt0;
+     const dt0=Math.min(0.5,Math.max(0.001,(now0-(ptr._smPhTs||now0))/1000));ptr._smPhTs=now0;
      ptr._smPh=(ptr._smPh+(((ph0-ptr._smPh+540)%360)-180)*(1-Math.exp(-dt0/(((typeof dispWalking!=='undefined'&&dispWalking)||(ptr._corrWalkTs&&now0-ptr._corrWalkTs<2500))?0.6:0.28)))+360)%360; /* 1.347 measured: tau 0.35 flickered green on slow swing (0.91->0.78), kept 0.6; speed from timers below */ /* 1.323: sitting front smoothing tau 0.6->0.28 (no swing to damp; recent-walk grace keeps walking/dropout at 0.6 exactly) */
    }
-   if(ph0!=null){const _r=ph0*Math.PI/180,_a=1-Math.exp(-(ptr._dt0||0.016)/3.0);
-     if(!ptr._smPhLongVec)ptr._smPhLongVec={x:Math.sin(_r),y:Math.cos(_r)};
-     ptr._smPhLongVec.x+=(Math.sin(_r)-ptr._smPhLongVec.x)*_a;
-     ptr._smPhLongVec.y+=(Math.cos(_r)-ptr._smPhLongVec.y)*_a} /* 1.353 long front vector mean: correction ~0, deviation+swing ~deviation */
-   ptr._signedSmPhLong=ptr._smPhLongVec?(((Math.atan2(ptr._smPhLongVec.x,ptr._smPhLongVec.y)*180/Math.PI-tb+540)%360)-180):null;
    ptr._signedSmPh=ptr._smPh!=null?(((ptr._smPh-tb+540)%360)-180):null;
    ptr._dSmPh=ptr._signedSmPh!=null?Math.abs(ptr._signedSmPh):null;}
   // 1.170: glide the pointer's rotation — at 1 s fixes near a pin, raw
@@ -3314,7 +3093,7 @@ function updatePtr(){
      target no longer resets the angle to snap onto it; the arrow
      glides from wherever it points to the new pin. Only the very
      first angle ever is seeded. */
-  if(key!==ptrKey){ptrKey=key;ptrFrozen=false;ptrFrozenKey='';ptrFrozenGeo=null;ptr._nearAlignSince=0;ptrGreen=false;ptrDevSigned=null;ptr._corr=null;ptr._corrActive=false;ptrLockBrg=null;ptr._devVec=null;ptr._mapVec=null;ptr._fyDev=0;ptr._fastGreenUntil=0;ptr._alignSince=0;ptr._phDevMax=null;ptr._fySince=0;ptr._fySide=0;ptr._fyHold=0;ptr._fyCorrSince=0;ptr._fyRelSince=0;ptr._fyBase=null;ptr._smPhLongVec=null;ptr._alignAcc=0;ptr._mdsMax=null}
+  if(key!==ptrKey){ptrKey=key;ptrFrozen=false;ptrFrozenKey='';ptrFrozenGeo=null;ptr._nearAlignSince=0;ptrGreen=false;ptrDevSigned=null;ptr._corr=null;ptr._corrActive=false;ptrLockBrg=null;ptr._devVec=null;ptr._mapVec=null;ptr._fyDev=0;ptr._fastGreenUntil=0;ptr._alignSince=0;ptr._phDevMax=null;ptr._fySince=0;ptr._fySide=0;ptr._fyHold=0;ptr._fyCorrSince=0;ptr._fyRelSince=0;ptr._fyBase=null}
   // 1.223 (Hilal's field report, 2026-12-04): inside the arrival zone
   // the bearing is pure GPS wander — the range is a few metres and the
   // fixes wander by metres, so the raw angle flipped side to side and
@@ -3356,9 +3135,7 @@ function updatePtr(){
      if(moveDevS==null&&hav(tr[i].lat,tr[i].lng,ploc.lat,ploc.lng)>=win/2)
        moveDevS=((brg(tr[i].lat,tr[i].lng,ploc.lat,ploc.lng)-tb+540)%360)-180;
    }
-   moving=!!moveRef&&hav(moveRef.lat,moveRef.lng,ploc.lat,ploc.lng)>=3;ptr._movingJudge=moving; /* 1.353 walking witness for map rule */
-   {let oldRef=null;for(let i=tr.length-1;i>=0;i--){if(nowT-tr[i].ts>=8000){oldRef=tr[i];break}}
-    ptr._walkEvidence=!!oldRef&&hav(oldRef.lat,oldRef.lng,ploc.lat,ploc.lng)>=5} /* 1.353: 8s displacement proves walking through detector dropouts; sitting frozen dot cannot fake it */
+   moving=!!moveRef&&hav(moveRef.lat,moveRef.lng,ploc.lat,ploc.lng)>=3;
    if(!moving){moveDev=null;moveDevS=null}
    let sx=0,sy=0,sw=0;
    const wit=(devDeg,w)=>{const r=devDeg*Math.PI/180;sx+=w*Math.sin(r);sy+=w*Math.cos(r);sw+=w};
@@ -3382,14 +3159,14 @@ function updatePtr(){
       (walking away still turns the pin behind him). */
    let tx=0,ty=0,tw=0;
    const twit=(devDeg,w)=>{const r=devDeg*Math.PI/180;tx+=w*Math.sin(r);ty+=w*Math.cos(r);tw+=w};
-   if(moveDev!=null){wit(moveDev,4);twit(moveDev,4)} /* 1.353 map number: long chord weight up */
+   if(moveDev!=null){wit(moveDev,4);twit(moveDev,3)}
    /* 1.273: a second, half-window travel witness (weight 2) — the
       long window alone diluted a fresh deviation with the straight
       segment behind it, so green lingered seconds into a real
       deviation with the phone front held at the pin (simulation:
       green until 8.4 s after deviating -40 deg; with the short
       witness it yellows in time and no return flash appears). */
-   if(moveDevS!=null){wit(moveDevS,2);twit(moveDevS,1.5)} /* 1.353 map number: short chord (noisiest) weight down */
+   if(moveDevS!=null){wit(moveDevS,2);twit(moveDevS,3)}
    if(gpsCourse!=null&&nowT-gpsCourseTs<5000){
      const cd=((gpsCourse-tb+540)%360)-180;wit(cd,1);twit(cd,1)}
    /* 1.302: a brief walking-detector dropout must not triple the
@@ -3397,28 +3174,26 @@ function updatePtr(){
       only truly stationary — no walking for 2.5 s — weighs it 3. */
    if(ptr._signedSmPh!=null)wit(ptr._signedSmPh,
      (moving||(typeof dispWalking!=='undefined'&&dispWalking)||
-      (ptr._corrWalkTs&&nowT-ptr._corrWalkTs<2500))?0.75:3); /* 1.353: walking front weight 1.5->0.75, swing cannot flip the colour judge against travel witnesses */
+      (ptr._corrWalkTs&&nowT-ptr._corrWalkTs<2500))?1.5:3);
    if(sw>0&&!navTargetHidden()){
      const vx=sx/sw,vy=sy/sw;
-     const _resMag=Math.hypot(vx,vy); /* 1.358: witnesses cancelling -> resultant near zero, its angle spins; hold last true angle */
-     if(!ptr._devVec)ptr._devVec=_resMag>=0.35?{x:vx,y:vy,ts:nowT}:{x:0,y:1,ts:nowT};
+     if(!ptr._devVec)ptr._devVec={x:vx,y:vy,ts:nowT};
      const dtD=Math.min(0.5,Math.max(0.001,(nowT-(ptr._devVec.ts||nowT))/1000));
      ptr._devVec.ts=nowT;
-     const aD=1-Math.exp(-dtD/((moving||(typeof dispWalking!=='undefined'&&dispWalking)||(ptr._corrWalkTs&&nowT-ptr._corrWalkTs<2500))?(accPtr>6?1.4:0.85):0.4)); /* 1.353: poor-accuracy chords smooth longer, colour cannot flicker on GPS noise */
-     if(_resMag>=0.35){ptr._devVec.x+=(vx-ptr._devVec.x)*aD;
-     ptr._devVec.y+=(vy-ptr._devVec.y)*aD;} /* 1.358 unreliable resultant never rotates judge */
+     const aD=1-Math.exp(-dtD/((moving||(typeof dispWalking!=='undefined'&&dispWalking)||(ptr._corrWalkTs&&nowT-ptr._corrWalkTs<2500))?0.85:0.4)); /* 1.347 measured: tau 0.45 destabilised the judge, kept 0.85 */
+     ptr._devVec.x+=(vx-ptr._devVec.x)*aD;
+     ptr._devVec.y+=(vy-ptr._devVec.y)*aD;
      ptrDevSigned=Math.atan2(ptr._devVec.x,ptr._devVec.y)*180/Math.PI;devSm=Math.abs(ptrDevSigned);
      if(tw>0&&!navTargetHidden()){
        const mvx=tx/tw,mvy=ty/tw;
-       const _mapMag=Math.hypot(mvx,mvy); /* 1.358 travel chords cancelling: angle meaningless, hold */
-       if(!ptr._mapVec)ptr._mapVec=_mapMag>=0.35?{x:mvx,y:mvy,ts:nowT}:{x:0,y:1,ts:nowT};
+       if(!ptr._mapVec)ptr._mapVec={x:mvx,y:mvy,ts:nowT};
        const dtM=Math.min(0.5,Math.max(0.001,(nowT-(ptr._mapVec.ts||nowT))/1000));
        ptr._mapVec.ts=nowT;
-       const aM=1-Math.exp(-dtM/1.1); /* 1.353 map witness tau 0.6->1.1: chord noise no longer swings the map number */
-       if(_mapMag>=0.35){ptr._mapVec.x+=(mvx-ptr._mapVec.x)*aM;
-       ptr._mapVec.y+=(mvy-ptr._mapVec.y)*aM;}
+       const aM=1-Math.exp(-dtM/0.6); /* 1.349 map witness tau 0.85->0.6 (0.4 followed chord noise in 1.347) */
+       ptr._mapVec.x+=(mvx-ptr._mapVec.x)*aM;
+       ptr._mapVec.y+=(mvy-ptr._mapVec.y)*aM;
      }
-     ptr._travelDevRaw=(tw>0&&Math.hypot(tx,ty)/tw>=0.35)?Math.atan2(tx,ty)*180/Math.PI:null; /* 1.358 unreliable travel angle withheld from blend */
+     ptr._travelDevRaw=tw>0?Math.atan2(tx,ty)*180/Math.PI:null;
      ptr._travelLarge=moveDev!=null&&moveDevS!=null&&
        Math.abs(moveDev)>60&&Math.abs(moveDevS)>60&&
        Math.sign(moveDev)===Math.sign(moveDevS);
@@ -3430,12 +3205,8 @@ function updatePtr(){
         keeps the colour. Returning to straightness re-earns green
         wherever he is; drifting at a shallow angle far away
         yellows by its angle, not by metres. */
-     if(devSm<=10){const _wJ=moving||ptr._walkEvidence||(typeof dispWalking!=='undefined'&&dispWalking);
-       if(!_wJ||ptrGreen)ptrGreen=true;
-       else{if(!ptr._greenSince)ptr._greenSince=nowT;
-         if(nowT-ptr._greenSince>=600)ptrGreen=true}} /* 1.353 green earn sustained 600ms walking: noise dip cannot flash green inside deviation */
-     else{ptr._greenSince=0;
-     if(devSm>=(accPtr>6?23:19)){ /* 1.353 poor-accuracy chord noise cannot yellow a straight walk */
+     if(devSm<=10)ptrGreen=true;
+     else if(devSm>=19){
        /* 1.308: walking, GPS-chord noise spikes devSm to ~19-20
           briefly on a straight walk (measured yellow episodes
           at devSm 19.0-19.9, phone front <10), so walking
@@ -3447,9 +3218,9 @@ function updatePtr(){
        const walkingJudge=moving||(typeof dispWalking!=='undefined'&&dispWalking);
        if(!walkingJudge||devSm>=25)ptrGreen=false;
        else{if(!ptr._dev19Since)ptr._dev19Since=nowT;
-         if(nowT-ptr._dev19Since>=500)ptrGreen=false /* 1.353 yellow sustain 250->500ms walking (fast-yellow still answers real turns in ~1s) */}
-     }}
-     if(devSm<(accPtr>6?23:19))ptr._dev19Since=0;
+         if(nowT-ptr._dev19Since>=250)ptrGreen=false /* 1.347 measured: 100ms flickered slow-swing green, kept 250 */}
+     }
+     if(devSm<19)ptr._dev19Since=0;
      /* 1.275 (Hilal: «جميل جدا لكن عند الانحراف وتعديل المسار
         يتأخر الأخضر في الظهور»). The travel witnesses lag a
         correction by design (12 m / 6 m chords still hold the
@@ -3467,7 +3238,6 @@ function updatePtr(){
         deviated never made the correction turn, and turning the
         phone alone while still walking deviated leaves the short
         chord strongly deviated, so no green is borrowed. */
-     if(moveDevS!=null){if(ptr._mdsMax==null||nowT-(ptr._mdsMaxTs||0)>8000||Math.abs(moveDevS)>ptr._mdsMax){ptr._mdsMax=Math.abs(moveDevS);ptr._mdsMaxTs=nowT}}
      {const phDev=ptr._dSmPh,phSigned=ptr._signedSmPh;
       if(phDev!=null){
         /* the phone front itself must have TURNED recently — a
@@ -3482,7 +3252,7 @@ function updatePtr(){
         ptr._corrEv=false;
         if(ptr._phDevMax==null||nowT-(ptr._phDevMaxTs||0)>8000||phDev>ptr._phDevMax){ptr._phDevMax=phDev;ptr._phDevMaxTs=nowT}
         if(ptr._fastGreenUntil&&nowT<ptr._fastGreenUntil){
-          if(phDev<=35&&(moveDevS==null||Math.abs(moveDevS)<=36)){ /* 1.353 fast-green hold: proven correction survives lagging chords/swing peaks; earning stays guarded */
+          if(phDev<=24&&(moveDevS==null||Math.abs(moveDevS)<=34)){
             const a=Math.max(-8,Math.min(8,phSigned))*Math.PI/180;
             ptr._devVec={x:Math.sin(a),y:Math.cos(a),ts:nowT};devSm=Math.abs(a*180/Math.PI);ptrGreen=true;
           }else ptr._fastGreenUntil=0;
@@ -3508,17 +3278,16 @@ function updatePtr(){
              turn while walking deviated leaves short chord ~= long
              chord (no closing). Measured: 30 deg 1.5 s, 20 deg 1.4 s,
              offset +18 1.5 s; swing/borrow/phone-only unchanged. */
-          const latClosing=ptr._latVel==null||ptr._latSm==null||Math.abs(ptr._latVel)<=0.15||Math.sign(ptr._latVel)!==Math.sign(ptr._latSm);
-          const corrected=moving&&latClosing&&(ptr._signedSmPhLong==null||Math.abs(ptr._signedSmPhLong)<=16)&&moveDevS!=null&&Math.abs(moveDevS)<=22&&(moveDev==null||Math.abs(moveDev)<=28)&&(ptr._mdsMax==null||ptr._mdsMax-Math.abs(moveDevS)>=8)&&phDev<=16&& /* 1.353 front truly back at pin; 20deg deviation cannot earn */ /* 1.353: short chord itself must have closed >=10deg — noise dip inside deviation cannot borrow green */ptr._phDevMax>=18&&(ptr._phDevMax-phDev)>=12&&(ptr._phTurned||0)>=12&&(moveDev==null||(Math.abs(moveDev)<=30&&Math.abs(moveDevS)<=Math.abs(moveDev)-0.5));ptr._corrEv=corrected; /* 1.353: lateral velocity must be closing — swing pass while still drifting out cannot earn green */ /* 1.353: swing passing the pin no longer earns fast-green inside a real deviation (chords must truly close) */
+          const corrected=moving&&moveDevS!=null&&Math.abs(moveDevS)<=28&&phDev<=22&&ptr._phDevMax>=18&&(ptr._phDevMax-phDev)>=12&&(ptr._phTurned||0)>=12&&(moveDev==null||Math.abs(moveDevS)<=Math.abs(moveDev)-0.5);ptr._corrEv=corrected;
           if(corrected){
-            ptr._alignAcc=Math.min(600,(ptr._alignAcc||0)+Math.min(100,nowT-(ptr._alignTs||nowT)));ptr._alignTs=nowT;
-            if(ptr._alignAcc>=400){ /* 1.353 fast-green evidence accumulates 400ms (swing peaks decay it, below) + chord/lateral guards */
+            if(!ptr._alignSince)ptr._alignSince=nowT;
+            if(nowT-ptr._alignSince>=150){ /* 1.347 fast-green sustain 300->150ms */
               ptr._fastGreenUntil=nowT+6000;
               const a=Math.max(-8,Math.min(8,phSigned))*Math.PI/180;
               ptr._devVec={x:Math.sin(a),y:Math.cos(a),ts:nowT};devSm=Math.abs(a*180/Math.PI);ptrGreen=true;
               ptr._phDevMax=phDev;ptr._phDevMaxTs=nowT;ptr._alignSince=0;ptr._fyHold=0;ptr._fySince=0;ptr._fySide=0;ptr._fyCorrSince=0;ptr._fyRelSince=0;
             }
-          }else{ptr._alignAcc=Math.max(0,(ptr._alignAcc||0)-Math.min(100,nowT-(ptr._alignTs||nowT))*0.5);ptr._alignTs=nowT}
+          }else ptr._alignSince=0;
         }
       }}
      /* 1.286 (Hilal: when the arrow deviates from the green line it
@@ -3548,7 +3317,7 @@ function updatePtr(){
         hold releases when the deviation truly ends, and the
         normal judge / fast-green re-earns green on return. */
      {const phS=ptr._signedSmPh;
-      const sitStillFy=!moving&&!ptr._walkEvidence&&!(typeof dispWalking!=='undefined'&&dispWalking)&&!(ptr._corrWalkTs&&nowT-ptr._corrWalkTs<2500); /* 1.353 dropout is not sitting */
+      const sitStillFy=!moving&&!(typeof dispWalking!=='undefined'&&dispWalking)&&!(ptr._corrWalkTs&&nowT-ptr._corrWalkTs<2500);
       /* 1.323 (Hilal sitting: right deviation still does not
          respond quickly; and more arrow/line accuracy toward
          the pin). Measured on 1.322 full chain (green start):
@@ -3577,21 +3346,6 @@ function updatePtr(){
         ptr._fyDev=side*Math.max(19,Math.min(30,Math.abs(ev!=null?ev:19)));
         const a=ptr._fyDev*Math.PI/180;
         ptr._devVec={x:Math.sin(a),y:Math.cos(a),ts:nowT};devSm=Math.abs(a*180/Math.PI)};
-      /* 1.359 reverse override (measured: colour judge stayed green
-         3.5 s into a walking reverse — travel chords + corridor +
-         corroboration timers — so map/arrow/line could not respond;
-         rotation itself then took ~1.3 s to 90 deg). A smoothed
-         front deviation >=80 deg sustained 300 ms while walking is
-         a real turn away: swing peaks ~35, compass offset ~18, the
-         dance case faces the pin, borrow trap holds phone at pin —
-         none can reach 80. Fire yellow at once and latch reverse
-         rotation in the same frame. */
-      {const _revWalk=moving||ptr._walkEvidence||(typeof dispWalking!=='undefined'&&dispWalking)||(ptr._corrWalkTs&&nowT-ptr._corrWalkTs<2500);
-       if(_revWalk&&phS!=null&&Math.abs(phS)>=80){
-         if(!ptr._revYSince)ptr._revYSince=nowT;
-         if(nowT-ptr._revYSince>=300){ptr._fyHold=Math.sign(phS);pinYellow(Math.sign(phS));
-           if(typeof applyHeadingUp!=='undefined')applyHeadingUp._revLatch=true}
-       }else ptr._revYSince=0}
       if(ptr._fyHold){
         const side=ptr._fyHold;
         /* Hold while the deviation itself persists: phone front
@@ -3634,7 +3388,7 @@ function updatePtr(){
              delayed real turns asymmetrically (right 3.5 s, left
              5.0 s in simulation) and fired on straight walks.
              Sitting fires at the second exactly. */
-          const walkingNow2=moving||ptr._walkEvidence||(typeof dispWalking!=='undefined'&&dispWalking);
+          const walkingNow2=moving||(typeof dispWalking!=='undefined'&&dispWalking);
           /* The turn itself is required in both modes: a phone
              already deviated when green was earned (compass
              offset) never turned, so the timer can never fire on
@@ -3659,10 +3413,10 @@ function updatePtr(){
           const corr=evPh!=null&&(!walkingNow2
             ?((ptr._phTurned||0)>=(sitStillFy?12:15)||nowT-ptr._fySince>=2300)
             :((ptr._phTurned||0)>=15&&(
-            (moveDevS!=null&&Math.sign(moveDevS)===side&&Math.abs(moveDevS)>=12)||
-            (moveDev!=null&&Math.sign(moveDev)===side&&Math.abs(moveDev)>=12)||
-            (devSm!=null&&devSm>=17&&ptrDevSigned!=null&&Math.sign(ptrDevSigned)===side)||
-            nowT-ptr._fySince>=2000))); /* 1.353: chord corroboration 8->12, devSm 14->17, fallback 1400->2000, corroboration sustained 600ms below — swing+GPS noise corroborated itself at 8/14 */
+            (moveDevS!=null&&Math.sign(moveDevS)===side&&Math.abs(moveDevS)>=8)||
+            (moveDev!=null&&Math.sign(moveDev)===side&&Math.abs(moveDev)>=8)||
+            (devSm!=null&&devSm>=14&&ptrDevSigned!=null&&Math.sign(ptrDevSigned)===side)||
+            nowT-ptr._fySince>=1400))); /* 1.347: fallback 2300->1400 (slow-swing side above evidence lasts ~1.6s, corroboration sustain still guards); chord corroboration 5->8, devSm 11->14 — slow swing corroborated itself at 5/11 */
           if(corr&&!walkingNow2){ptr._fyHold=side;pinYellow(side)}
           else if(corr){
             if(!ptr._fyCorrSince)ptr._fyCorrSince=nowT;
@@ -3720,7 +3474,6 @@ function updatePtr(){
     if(walkingNow3)ptr._corrWalkTs=nowT;
     if(walkingNow3){if(!ptr._bothWalkSince)ptr._bothWalkSince=nowT}else ptr._bothWalkSince=0;
     const corrLive=walkingNow3||(ptr._corrWalkTs&&nowT-ptr._corrWalkTs<2500);
-    if(!corrLive||!ptr._corr){ptr._latSm=null;ptr._latVel=null} /* 1.353 no stale lateral state */
     ptr._corrActive=false;ptrLockBrg=null;
     if(corrLive&&!navTargetHidden()){
       const away=ptr._dSmPh!=null&&ptr._dSmPh>=90;
@@ -3738,7 +3491,7 @@ function updatePtr(){
         brg:brg(aLat,aLng,navTarget.lat,navTarget.lng),
         out:false,latSm:0,latVel:0,ts:nowT,reSince:0,exitSince:0};return ptr._corr};
       if(!corr){
-        if(walkingNow3&&ptr._bothWalkSince&&nowT-ptr._bothWalkSince>=4000&&moveRef&&hav(moveRef.lat,moveRef.lng,ploc.lat,ploc.lng)/Math.max(1,(nowT-moveRef.ts)/1000)>=0.9&&ptrGreen&&devSm!=null&&devSm<=10&&!away&&!(ptr._fastGreenUntil&&nowT<ptr._fastGreenUntil))corr=anchorHere(); /* 1.353: no corridor anchor on borrowed fast-green */
+        if(walkingNow3&&ptr._bothWalkSince&&nowT-ptr._bothWalkSince>=4000&&moveRef&&hav(moveRef.lat,moveRef.lng,ploc.lat,ploc.lng)/Math.max(1,(nowT-moveRef.ts)/1000)>=0.9&&ptrGreen&&devSm!=null&&devSm<=10&&!away)corr=anchorHere();
       }
       if(corr){
         const dA=hav(corr.lat,corr.lng,ploc.lat,ploc.lng);
@@ -3769,14 +3522,7 @@ function updatePtr(){
           const exitCand=Math.abs(latRaw)>1.5&& /* 1.308: his 1.5 m range literal — GPS bias past 1.2 m exited the corridor on straight walks (measured); shallow drift still yellows at the same time */devSm!=null&&devSm>6&&
             (corr.devAcc||0)>=2.5&&
             (Math.abs(corr.latSm)>1.5||Math.abs(corr.latSm+corr.latVel*0.9)>1.5);
-          const travelDev=(moveDev!=null&&moveDevS!=null&&Math.sign(moveDev)===Math.sign(moveDevS)&&Math.abs(moveDev)>=16&&Math.abs(moveDevS)>=16);
-          if(travelDev){if(!corr.travSince)corr.travSince=nowT}else corr.travSince=0;
-          ptr._latSm=corr.latSm;ptr._latVel=corr.latVel;
-          const latOut=Math.abs(corr.latSm)>1.0&&Math.abs(corr.latVel)>0.2&&Math.sign(corr.latVel)===Math.sign(corr.latSm);
-          if(latOut){if(!corr.latSince)corr.latSince=nowT}else corr.latSince=0;
-          const _blendC=(typeof applyHeadingUp!=='undefined'&&applyHeadingUp._devSm)?Math.atan2(applyHeadingUp._devSm.x,applyHeadingUp._devSm.y)*180/Math.PI:0;
-          if(Math.abs(_blendC)>=16){if(!corr.blendSince)corr.blendSince=nowT}else corr.blendSince=0;
-          if(away||ptr._fyHold||(devSm!=null&&devSm>=19)||exitCand||(corr.travSince&&nowT-corr.travSince>=800)||(corr.latSince&&nowT-corr.latSince>=200)||(corr.blendSince&&nowT-corr.blendSince>=1000)){ /* 1.353 blend-proven deviation exits corridor: corridor cannot hold green through a real 20deg deviation */ /* 1.353: travel chords / lateral drift out of the 1.5m corridor exit even if swing masks the judge */
+          if(away||ptr._fyHold||(devSm!=null&&devSm>=19)||exitCand){
             /* Latch the out state ONLY for shallow drift the angle
                judge would hold green (devSm <=10 at exit); every
                other exit clears the corridor and the original
@@ -3826,24 +3572,6 @@ function updatePtr(){
       }
     }
    }
-   /* 1.360 (Hilal screenshot: compass east, pin east, yet yellow
-      line on a north-up map and arrow at the edge). After walking/
-      reversing, stale travel chords and walk evidence kept the
-      judge yellow after he stopped facing the pin, so the map held
-      an old bearing. Stopped (raw detector and trail judge agree
-      not moving) with the smoothed front on the pin for 600 ms is
-      truthful alignment: clear stale yellow/reverse holds and earn
-      green; walking north holding the phone east is untouched
-      because dispWalking/movingJudge still prove travel. */
-   {const _stopped1360=!(typeof dispWalking!=='undefined'&&dispWalking)&&!ptr._movingJudge;
-    if(_stopped1360&&ptr._dSmPh!=null&&ptr._dSmPh<=10&&!navTargetHidden()){
-      if(!ptr._frontAlignSince)ptr._frontAlignSince=nowT;
-      if(nowT-ptr._frontAlignSince>=600){
-        ptrGreen=true;ptrDevSigned=0;devSm=Math.min(devSm==null?ptr._dSmPh:devSm,ptr._dSmPh);
-        ptr._fyHold=0;ptr._fySince=0;ptr._fySide=0;ptr._revYSince=0;
-        if(typeof applyHeadingUp!=='undefined'){applyHeadingUp._revLatch=false;applyHeadingUp._devGate=false}
-      }
-    }else ptr._frontAlignSince=0}
    ptr._devSm=devSm;
    /* 1.303 ONE SOLUTION (Hilal: tired, one final solution, no
       successive patches): one signed deviation number drives
@@ -4945,7 +4673,7 @@ $('btnOpenMapDl').onclick=()=>{showPage('map');setTimeout(()=>{const el=$('packC
 $('btnBackFromMap').onclick=()=>showPage('home');
 $('btnLayerRoads').onclick=()=>setMapLayer(false);
 $('btnLayerSat').onclick=()=>setMapLayer(true);
-$('btnHeadingUp').onclick=()=>{headingUp=!headingUp;$('btnHeadingUp').classList.toggle('gold',headingUp);lastBearingApplied=null;smHeading=null;if(headingUp){applyHeadingUp();keepNavArrowVisible(true)}else if(mapObj){try{mapObj.easeTo({bearing:0,duration:300})}catch(e){}}};
+$('btnHeadingUp').onclick=()=>{headingUp=!headingUp;$('btnHeadingUp').classList.toggle('gold',headingUp);lastBearingApplied=null;smHeading=null;if(headingUp){applyHeadingUp()}else if(mapObj){try{mapObj.easeTo({bearing:0,duration:300})}catch(e){}}};
 $('btnMyLoc').onclick=()=>{
   hidePackPreviewDot(); // 1.232: returning to my place ends the pack preview dot
   if(!myLoc){if(GN&&GN.requestLocation)GN.requestLocation();alert(L('لا إشارة GPS بعد: امنح التطبيق إذن الموقع وفعّل GPS ثم انتظر ثوانٍ.','No GPS signal yet: grant the app location permission, turn on GPS, then wait a few seconds.'));return}
