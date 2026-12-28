@@ -97,7 +97,7 @@ function applyStaticLang(){
    1.143, so the exact-match walker missed it at every version bump and
    the footer never translated. The walker skips #appFooter (above) and
    footerPaint owns its text in both languages. */
-const APP_VERSION='1.361';
+const APP_VERSION='1.362';
 function footerPaint(){const f=$('appFooter');if(f)f.textContent=L('الحارس ','The Guardian ')+APP_VERSION+L(' — مشروع مجاني لكل إنسان، في كل بلد.',' — a free project for every human, in every country.')}
 function localizeStyle(st){
   if(uiLang!=='en'||!st)return st;
@@ -598,76 +598,129 @@ function scheduleAzRender(){
    heading at most 6 deg. */
 let gameAz=null,gameAzTs=0,headAnchor=null,gameAnchor=null,gatedHeading=null,headStableVal=null,headStableSince=0,gameStableVal=null,gameStableSince=0;
 let lastRawAz=null,lastRawAcc=3,diffCandVal=null,diffCandSince=0,diffCandGame0=0,diffCandGameMin=0,diffCandGameMax=0,gateTimer=null;
+/* 1.362 (Hilal: 1.361 direction is good, but arrow and line
+   automatically deviate from the pin direction and return).
+   Measured on 1.361: stationary compass noise +-8 deg moved
+   the accepted heading the full capped +-6 deg (12 deg range),
+   and a +18 deg magnetic step held 6 s was adopted whole at
+   the 4.5 s proof, then adopted back whole when it ended
+   (18 deg excursion and return); +30 deg for 8 s likewise
+   30 deg. The line is geographic, so every accepted-heading
+   swing rotates map, arrow and line together off the pin.
+   Fix, all at once: the accepted heading is a complementary
+   filter — real rotation follows the game witness at once
+   (no turn lag), while compass-only correction is deadbanded
+   (1 deg) and rate-limited (1.2 deg/s), and only 35% of a
+   within-cap compass difference is ever targeted (noise
+   +-8 deg now moves it about +-1 deg). A proven re-anchor
+   no longer jumps: the anchor slews to the compass at
+   6 deg/s (8 with travel agreeing, 2 if accuracy is
+   unreliable), and a large sitting difference must prove
+   itself 7 s, so a seconds-long disturbance is never adopted
+   whole. If it ends mid-slew the return is gradual too. */
+let diffCandNetSince=0;
+let gateOutTs=0,gateLastGame=null,gateSlewing=false,gateSlewRate=6,gateSlewDir=0,gateReturnRate=0,gateAdapt=false;
 function signedDiff(a,b){return ((a-b+540)%360)-180}
 function gateReset(){headAnchor=null;gameAnchor=null;gatedHeading=null;
-  headStableVal=null;gameStableVal=null;diffCandVal=null;diffCandSince=0;
+  headStableVal=null;gameStableVal=null;diffCandVal=null;diffCandSince=0;diffCandNetSince=0;
+  gateOutTs=0;gateLastGame=null;gateSlewing=false;gateSlewDir=0;gateReturnRate=0;gateAdapt=false;
   if(gateTimer){clearTimeout(gateTimer);gateTimer=null}
   if(typeof window!=='undefined')window.__gateDiff=0}
-function gateReanchor(use,now){headAnchor=use;gameAnchor=gameAz;gatedHeading=use;
+function gateReanchor(use,now,rate){gateSlewing=true;gateSlewRate=rate||6;
+  gateSlewDir=Math.sign(signedDiff(use,gatedHeading))||1;gateReturnRate=0;
   diffCandVal=null;diffCandSince=0;
   if(gateTimer){clearTimeout(gateTimer);gateTimer=null}
-  if(typeof window!=='undefined'){window.__gateDiff=0;window.__gateReanchoredTs=now}}
+  if(typeof window!=='undefined')window.__gateDiff=signedDiff(use,gatedHeading)}
 window.__onGameAz=g=>{if(!isFinite(g))return;const now=Date.now();
   if(gameAzTs&&now-gameAzTs>3000&&gatedHeading!=null){headAnchor=gatedHeading;gameAnchor=+g;headStableVal=null;diffCandVal=null}
   if(gameStableVal==null||Math.abs(signedDiff(+g,gameStableVal))>2){gameStableVal=+g;gameStableSince=now}
   gameAz=+g;gameAzTs=now;
-  if(headAnchor==null&&gatedHeading!=null){headAnchor=gatedHeading;gameAnchor=gameAz}};
+  if(headAnchor==null&&gatedHeading!=null){headAnchor=gatedHeading;gameAnchor=gameAz}
+  /* 1.362: a real rotation answers at once from the game
+     witness, even between compass pushes — no turn lag. */
+  if(gatedHeading!=null&&gateLastGame!=null){
+    const gd=signedDiff(gameAz,gateLastGame);
+    if(Math.abs(gd)>0.4){gatedHeading=(gatedHeading+gd+360)%360;gateLastGame=gameAz;
+      if(gateSlewing&&gameAnchor!=null)headAnchor=gatedHeading-signedDiff(gameAz,gameAnchor);
+      azNative=gatedHeading;azNativeTs=now;scheduleAzRender()}}};
 window.__onAz=(a,acc)=>{if(!isFinite(a))return;const now=Date.now();let use=+a;
   lastRawAz=use;lastRawAcc=(acc==null||!isFinite(+acc))?3:+acc;
   if(gameAz!=null&&now-gameAzTs<3000){
     if(headAnchor==null||gatedHeading==null){headAnchor=use;gameAnchor=gameAz;gatedHeading=use;diffCandVal=null;
+      gateOutTs=now;gateLastGame=gameAz;gateSlewing=false;gateReturnRate=0;
       if(typeof window!=='undefined')window.__gateDiff=0}
     else{
       const allowed=headAnchor+signedDiff(gameAz,gameAnchor);
       const diff=signedDiff(use,allowed);
       if(typeof window!=='undefined')window.__gateDiff=diff;
       if(headStableVal==null||Math.abs(signedDiff(use,headStableVal))>2){headStableVal=use;headStableSince=now}
-      if(Math.abs(diff)<=6){gatedHeading=use;diffCandVal=null;
+      const gatedCap=(allowed+6*Math.sign(diff)+360)%360;
+      const travelFresh=typeof window!=='undefined'&&window.__travelHeadingTs&&
+        now-window.__travelHeadingTs<3000&&isFinite(window.__travelHeading);
+      const travelVeto=travelFresh&&
+        Math.abs(signedDiff(gatedCap,window.__travelHeading))+25<
+        Math.abs(signedDiff(use,window.__travelHeading));
+      const travelAgrees=travelFresh&&
+        Math.abs(signedDiff(use,window.__travelHeading))+25<
+        Math.abs(signedDiff(gatedCap,window.__travelHeading));
+      let target,corrRate=gateReturnRate||1.2;
+      if(gateSlewing){
+        if(Math.abs(signedDiff(use,gatedHeading))<=2){
+          gateSlewing=false;headAnchor=use;gameAnchor=gameAz;target=use;corrRate=gateSlewRate;
+          if(typeof window!=='undefined'){window.__gateDiff=0;window.__gateReanchoredTs=now}
+        }else if(travelVeto||(Math.abs(diff)>6&&Math.sign(diff)!==gateSlewDir)){
+          /* Disturbance ended mid-slew: return gradually, never jump back. */
+          gateSlewing=false;gateReturnRate=4;corrRate=4;
+          target=allowed+Math.sign(diff)*2.1;diffCandVal=null;diffCandSince=0;
+        }else{target=use;corrRate=gateSlewRate}
+      }else if(Math.abs(diff)<=6){
+        /* Only part of a within-cap difference is targeted and
+           the correction below is rate-limited: compass noise
+           cannot swing arrow and line off the pin. No instant
+           anchor drift either. */
+        target=allowed+diff*0.35;
         if(gateTimer){clearTimeout(gateTimer);gateTimer=null}
-        if(Math.abs(diff)<=3&&now-headStableSince>=1500){headAnchor=use;gameAnchor=gameAz}}
-      else{
-        /* Constant-difference candidate (see 1.361 note above). */
+        if(Math.abs(diff)<=2){gateReturnRate=0;gateAdapt=false;diffCandVal=null;diffCandSince=0}
+        else{
+          /* A constant small difference is real drift, not
+             noise: after 3 s stable, adapt to it slowly. */
+          if(diffCandVal==null||Math.abs(signedDiff(diff,diffCandVal))>1.5){
+            diffCandVal=diff;diffCandSince=now;gateAdapt=false;
+          }else{
+            diffCandVal=signedDiff(diffCandVal+signedDiff(diff,diffCandVal)*0.1,0);
+            if(now-diffCandSince>=3000){gateAdapt=true;target=use;corrRate=Math.max(corrRate,0.8)}
+          }
+        }
+      }else{
         if(diffCandVal==null||Math.abs(signedDiff(diff,diffCandVal))>3){
           diffCandVal=diff;diffCandSince=now;diffCandGame0=gameAz;
-          diffCandGameMin=0;diffCandGameMax=0;
-          if(gateTimer){clearTimeout(gateTimer);gateTimer=null} /* proof clock restarts with the candidate */
+          diffCandGameMin=0;diffCandGameMax=0;diffCandNetSince=0;
+          if(gateTimer){clearTimeout(gateTimer);gateTimer=null}
         }else{
           diffCandVal=signedDiff(diffCandVal+signedDiff(diff,diffCandVal)*0.1,0);
           const rel=signedDiff(gameAz,diffCandGame0);
           if(rel<diffCandGameMin)diffCandGameMin=rel;
           if(rel>diffCandGameMax)diffCandGameMax=rel;
+          /* Sustained net rotation only: walking swing reaches
+             a 20 deg net peak for a fraction of a second and
+             returns, a real turn stays turned. */
+          if(Math.abs(rel)>=20&&diffCandGameMax-diffCandGameMin>=20){
+            if(!diffCandNetSince)diffCandNetSince=now;
+          }else diffCandNetSince=0;
         }
         const stableMs=now-diffCandSince;
         const excursion=diffCandGameMax-diffCandGameMin;
-        const needMs=lastRawAcc<=0?9000:4500;
+        /* A large sitting difference proves itself longer, so a
+           seconds-long magnetic disturbance is never adopted. */
+        const needMs=lastRawAcc<=0?9000:((Math.abs(diff)>12&&!travelAgrees)?7000:4500);
         const fastMs=lastRawAcc<=0?9000:2500;
-        const stillNeed=lastRawAcc<=0?9000:4500;
-        const stillProof=now-headStableSince>=stillNeed&&now-gameStableSince>=stillNeed;
-        /* Travel witness (1.361): a constant difference alone
-           cannot tell a wrong anchor from a magnetic disturbance
-           that persists while walking. The ground can: walking
-           straight, travel heading agrees with the TRUE front.
-           If travel is much closer to the capped heading than
-           to the raw compass, the raw compass is the disturbed
-           one — veto the re-anchor and restart its proof clock.
-           If travel agrees with the raw compass, the anchor was
-           wrong and the re-anchor proceeds. No fresh travel
-           (sitting, no target): the constant-difference proof
-           above rules alone. */
-        const gatedCap=(allowed+6*Math.sign(diff)+360)%360;
-        const travelFresh=typeof window!=='undefined'&&window.__travelHeadingTs&&
-          now-window.__travelHeadingTs<3000&&isFinite(window.__travelHeading);
-        const travelVeto=travelFresh&&
-          Math.abs(signedDiff(gatedCap,window.__travelHeading))+25<
-          Math.abs(signedDiff(use,window.__travelHeading));
-        if(!travelVeto&&(stillProof||stableMs>=needMs||(stableMs>=fastMs&&excursion>=20))){
-          gateReanchor(use,now);
+        const stillProof=now-headStableSince>=needMs&&now-gameStableSince>=needMs;
+        if(!travelVeto&&(stillProof||stableMs>=needMs||(stableMs>=fastMs&&diffCandNetSince&&now-diffCandNetSince>=1000))){
+          corrRate=lastRawAcc<=0?3:(travelAgrees?8:6);
+          gateReanchor(use,now,corrRate);target=use;
         }else{
           if(travelVeto)diffCandSince=now;
-          gatedHeading=gatedCap;
-          /* Belt to the native heartbeat: even if sensor pushes
-             stop, re-judge the last compass at the proof time so
-             a settled heading cannot stay capped in silence. */
+          target=allowed+Math.sign(diff)*2.1;
           if(!gateTimer&&typeof setTimeout==='function'){
             gateTimer=setTimeout(()=>{gateTimer=null;
               if(lastRawAz!=null)window.__onAz(lastRawAz,lastRawAcc)},
@@ -675,9 +728,29 @@ window.__onAz=(a,acc)=>{if(!isFinite(a))return;const now=Date.now();let use=+a;
           }
         }
       }
+      /* Complementary output: predicted by real game rotation,
+         corrected toward the compass target only at corrRate,
+         with a 1 deg deadband outside a proven slew. */
+      const dtG=gateOutTs?Math.min(0.5,Math.max(0,(now-gateOutTs)/1000)):0;
+      const predicted=gatedHeading+(gateLastGame==null?0:signedDiff(gameAz,gateLastGame));
+      let residual=signedDiff(target,predicted);
+      if(!gateSlewing&&Math.abs(residual)<=1)residual=0;
+      const effRate=gateSlewing?corrRate+Math.min(6,Math.max(0,(Math.abs(residual)-30)/10)):corrRate;
+      const maxCorr=effRate*dtG;
+      const step=Math.max(-maxCorr,Math.min(maxCorr,residual));
+      gatedHeading=(predicted+step+360)%360;
+      gateOutTs=now;gateLastGame=gameAz;
+      if(gateAdapt&&!gateSlewing)headAnchor=gatedHeading-signedDiff(gameAz,gameAnchor);
+      if(gateSlewing){
+        headAnchor=gatedHeading-signedDiff(gameAz,gameAnchor);
+        if(Math.abs(signedDiff(use,gatedHeading))<=2){
+          gateSlewing=false;headAnchor=use;gameAnchor=gameAz;
+          if(typeof window!=='undefined'){window.__gateDiff=0;window.__gateReanchoredTs=now}
+        }
+      }
       use=gatedHeading;
     }
-  }else gatedHeading=use;
+  }else{gatedHeading=use;gateOutTs=now;gateLastGame=gameAz;gateSlewing=false}
   azNative=(use+360)%360;azNativeTs=now;scheduleAzRender()};
 /*1307 gate end*/
 /* 1.311 (Hilal's field verdict on 1.310: sitting, return and the
@@ -896,34 +969,33 @@ function applyHeadingUp(){if(!headingUp||!mapObj)return;
        deg in simulation). Deviated (yellow) his 1.305 rule
        stands untouched: map with the phone front, arrow to
        the pin counter to it, 3 deg band + 600 ms proof. */
-    if(typeof ptrGreen!=='undefined'&&ptrGreen){
-      const gloc=(typeof dispLoc!=='undefined'&&dispLoc)?dispLoc:myLoc;
-      desired=(typeof ptrLockBrg!=='undefined'&&ptrLockBrg!=null)?ptrLockBrg
-        :(near&&applyHeadingUp._tbSm!=null?applyHeadingUp._tbSm
-        :brg(gloc.lat,gloc.lng,navTarget.lat,navTarget.lng));
-      band=near?band:((typeof dispWalking!=='undefined'&&dispWalking)?1.2:0.6);proof=0;rate=90; /* 1.323 (Hilal: more arrow/line accuracy toward the pin): sitting green stop band 1.2->0.6 deg so map/arrow/line settle closer to true pin-up; walking band untouched */
-    }else{const _mp=document.getElementById('mePtr');
-      /* 1.323 accuracy: sitting, correct the desired bearing by
-         the aligned baseline (compass offset learned while
-         straight/green) so the map settles on his TRUE front
-         and arrow+line sit at the true deviation from it —
-         measured final error with an 8 deg offset: 8.6 -> 0.6
-         deg. Arrow aim and line endpoints were already exact
-         geographically (pin bearing / displayed dot -> pin);
-         this fixes their screen angle against his front.
-         Walking: no correction, exactly as 1.312. */
-      /* 1.328: map rotation proportional to the phone's deviation
-         strength, sitting and walking alike: desired bearing =
-         pin-path bearing + the signed deviation of the (corrected)
-         phone front from that path. Deviation 10 deg rotates the
-         map 10 deg off pin-up, 30 -> 30, opposite -> 180; green
-         above is deviation 0, map fixed on the pin path. */
+    {const _mp=document.getElementById('mePtr');
       const _front=smHeading-((!(typeof dispWalking!=='undefined'&&dispWalking)&&_mp&&_mp._fyBase!=null)?_mp._fyBase:0);
       const _pinBase=(typeof ptrLockBrg!=='undefined'&&ptrLockBrg!=null)?ptrLockBrg
         :(near&&applyHeadingUp._tbSm!=null?applyHeadingUp._tbSm
         :brg(((typeof dispLoc!=='undefined'&&dispLoc)?dispLoc:myLoc).lat,((typeof dispLoc!=='undefined'&&dispLoc)?dispLoc:myLoc).lng,navTarget.lat,navTarget.lng));
-      desired=_pinBase+(((_front-_pinBase+540)%360)-180);
-      band=(typeof dispWalking!=='undefined'&&dispWalking)?3:0.6;proof=(document.getElementById('mePtr')&&document.getElementById('mePtr')._fyHold)?0:((typeof dispWalking!=='undefined'&&dispWalking)?600:0);rate=90} /* 1.323: sitting deviated band 1.5->0.6 deg (arrow/line settle on the true deviation, not 1.5 deg short) and no second proof sitting — the colour judge already proved the deviation, a further 250 ms only delayed the map; walking band 3 + proof 600 exactly as 1.312 */ /* 1.308: fast-yellow hold is already sustained proof — map rotates at once, no second 600 ms wait */ /* 1.322: sitting deviated, stop band 3 -> 1.5 deg (the glide stopped a full 3 deg short, the unfinished tail he felt) and proof 600 -> 250 ms; walking keeps band 3 + proof 600 exactly as 1.312, symmetric right/left */ /* 1.306 stable literal phone front, deviated only since 1.308 */
+      const _dev=((_front-_pinBase+540)%360)-180;
+      /* 1.362: green desired is pin-up and yellow desired is
+         pin-up+deviation; switching between them whole made
+         map, arrow and line swing off the pin and back when
+         the judge flipped near its threshold. Blend the
+         deviation in/out over about half a second (faster
+         for a large real deviation), so the desired bearing
+         itself never jumps. */
+      if(applyHeadingUp._devBlend==null){applyHeadingUp._devBlend=(typeof ptrGreen!=='undefined'&&ptrGreen)?0:1;applyHeadingUp._blendTs=now}
+      const dtB=Math.min(0.5,Math.max(0,(now-(applyHeadingUp._blendTs||now))/1000));applyHeadingUp._blendTs=now;
+      const blendTarget=(typeof ptrGreen!=='undefined'&&ptrGreen)?0:1;
+      const blendRate=Math.abs(_dev)>25?4:2;
+      applyHeadingUp._devBlend+=Math.max(-blendRate*dtB,Math.min(blendRate*dtB,blendTarget-applyHeadingUp._devBlend));
+      desired=_pinBase+_dev*applyHeadingUp._devBlend;
+      if(typeof ptrGreen!=='undefined'&&ptrGreen){
+        band=near?band:((typeof dispWalking!=='undefined'&&dispWalking)?1.2:0.6);proof=0;rate=90;
+      }else{
+        band=(typeof dispWalking!=='undefined'&&dispWalking)?3:0.6;
+        proof=(_mp&&_mp._fyHold)?0:((typeof dispWalking!=='undefined'&&dispWalking)?600:0);rate=90;
+      }
+      if(applyHeadingUp._devBlend>0&&applyHeadingUp._devBlend<1)bearingRetry();
+    }
   }
   if(mapObj.getBearing)lastBearingApplied=mapObj.getBearing(); /* 1.306: judge from the map's ACTUAL bearing, never a stale/frozen applied value */
   const err=((desired-lastBearingApplied+540)%360)-180;
