@@ -97,7 +97,7 @@ function applyStaticLang(){
    1.143, so the exact-match walker missed it at every version bump and
    the footer never translated. The walker skips #appFooter (above) and
    footerPaint owns its text in both languages. */
-const APP_VERSION='1.343';
+const APP_VERSION='1.361';
 function footerPaint(){const f=$('appFooter');if(f)f.textContent=L('الحارس ','The Guardian ')+APP_VERSION+L(' — مشروع مجاني لكل إنسان، في كل بلد.',' — a free project for every human, in every country.')}
 function localizeStyle(st){
   if(uiLang!=='en'||!st)return st;
@@ -504,7 +504,8 @@ function renderReturnLists(){
 const jpEl=$('journeyPlace');if(jpEl)jpEl.onclick=()=>{const pl=state.places||[];if(!pl.length)return;const p=pl[pl.length-1];if(!placePackCovered(p)){toast(L('نزّل حزمة هذا المكان','Download this place’s pack'),2000);return}journeyPin={lat:p.lat,lng:p.lng};unhidePlace(p);openMapAt(p.lat,p.lng)};
 $('homeArrowGlyph').onclick=()=>{if(startedOver){returnListOpen=true;renderReturnLists();return}const t=arrowTargetObj();if(t){openMapAt(t.lat,t.lng,t.kind);return}const p=nearestPlace();if(p)openMapAt(p.lat,p.lng);else openMap()};
 $('homeArrowText').onclick=()=>{if(startedOver){returnListOpen=true;renderReturnLists();return}const t=arrowTargetObj();if(t){openMapAt(t.lat,t.lng,t.kind);return}const p=nearestPlace();if(p)openMapAt(p.lat,p.lng);else openMap()};
-let headingUp=false,lastBearingApplied=null,courseFix=null,gpsCourse=null,gpsCourseTs=0;
+let headingUp=false;try{headingUp=localStorage.getItem('headingUp')==='1'}catch(e){} /* 1.361: his «اتجاهي» choice survives close/reopen */
+let lastBearingApplied=null,courseFix=null,gpsCourse=null,gpsCourseTs=0;
 let mapGesturing=false; // 1.265: user pinch/pan/rotate in progress
 /* 1.255 (Hilal's correction: the fault is not the arrow, it is the
    MAP's slow response turning with it). The map judged by the GPS
@@ -576,40 +577,108 @@ function scheduleAzRender(){
    (measured in simulation). No game sensor: old raw
    behaviour, nothing worse. */
 /*1307 gate start*/
+/* 1.361 (Hilal: the Guardian still does not give the correct
+   direction to the correct pin place). Measured on the restored
+   1.343 gate with real traces: an anchor taken during a magnetic
+   disturbance held the heading 74 deg wrong sitting (the native
+   side deduped unchanged readings, so the 4.5 s still-phone
+   re-anchor was never even evaluated) and about 79 deg wrong
+   after 30 s walking (the walking swing kept resetting the
+   game-stability clock, so compass+game were never both still
+   4.5 s). The witness that proves the anchor wrong is the
+   DIFFERENCE compass-minus-allowed: during a magnetic slew it
+   races and resets the candidate; once the compass is true
+   again it stands constant, sitting or walking, swing or not,
+   because compass and game then rotate together. A constant
+   difference for 4.5 s re-anchors; 2.5 s with at least 20 deg
+   of real game rotation inside it re-anchors sooner (the
+   compass tracked the gyro through a real turn). An unreliable
+   compass accuracy stretches both proofs to 9 s. The 1.307
+   cap itself is untouched: a slew still moves the accepted
+   heading at most 6 deg. */
 let gameAz=null,gameAzTs=0,headAnchor=null,gameAnchor=null,gatedHeading=null,headStableVal=null,headStableSince=0,gameStableVal=null,gameStableSince=0;
+let lastRawAz=null,lastRawAcc=3,diffCandVal=null,diffCandSince=0,diffCandGame0=0,diffCandGameMin=0,diffCandGameMax=0,gateTimer=null;
 function signedDiff(a,b){return ((a-b+540)%360)-180}
+function gateReset(){headAnchor=null;gameAnchor=null;gatedHeading=null;
+  headStableVal=null;gameStableVal=null;diffCandVal=null;diffCandSince=0;
+  if(gateTimer){clearTimeout(gateTimer);gateTimer=null}
+  if(typeof window!=='undefined')window.__gateDiff=0}
+function gateReanchor(use,now){headAnchor=use;gameAnchor=gameAz;gatedHeading=use;
+  diffCandVal=null;diffCandSince=0;
+  if(gateTimer){clearTimeout(gateTimer);gateTimer=null}
+  if(typeof window!=='undefined'){window.__gateDiff=0;window.__gateReanchoredTs=now}}
 window.__onGameAz=g=>{if(!isFinite(g))return;const now=Date.now();
-  if(gameAzTs&&now-gameAzTs>3000&&gatedHeading!=null){headAnchor=gatedHeading;gameAnchor=+g;headStableVal=null}
+  if(gameAzTs&&now-gameAzTs>3000&&gatedHeading!=null){headAnchor=gatedHeading;gameAnchor=+g;headStableVal=null;diffCandVal=null}
   if(gameStableVal==null||Math.abs(signedDiff(+g,gameStableVal))>2){gameStableVal=+g;gameStableSince=now}
   gameAz=+g;gameAzTs=now;
   if(headAnchor==null&&gatedHeading!=null){headAnchor=gatedHeading;gameAnchor=gameAz}};
-window.__onAz=a=>{if(!isFinite(a))return;const now=Date.now();let use=+a;
+window.__onAz=(a,acc)=>{if(!isFinite(a))return;const now=Date.now();let use=+a;
+  lastRawAz=use;lastRawAcc=(acc==null||!isFinite(+acc))?3:+acc;
   if(gameAz!=null&&now-gameAzTs<3000){
-    if(headAnchor==null||gatedHeading==null){headAnchor=use;gameAnchor=gameAz;gatedHeading=use}
+    if(headAnchor==null||gatedHeading==null){headAnchor=use;gameAnchor=gameAz;gatedHeading=use;diffCandVal=null;
+      if(typeof window!=='undefined')window.__gateDiff=0}
     else{
       const allowed=headAnchor+signedDiff(gameAz,gameAnchor);
       const diff=signedDiff(use,allowed);
+      if(typeof window!=='undefined')window.__gateDiff=diff;
       if(headStableVal==null||Math.abs(signedDiff(use,headStableVal))>2){headStableVal=use;headStableSince=now}
-      if(Math.abs(diff)<=6){gatedHeading=use;
+      if(Math.abs(diff)<=6){gatedHeading=use;diffCandVal=null;
+        if(gateTimer){clearTimeout(gateTimer);gateTimer=null}
         if(Math.abs(diff)<=3&&now-headStableSince>=1500){headAnchor=use;gameAnchor=gameAz}}
-      /* 1.308 (Hilal: sitting/walking lost, map does not head
-         with the pin — yellow slanted line at 505 m). If the
-         anchor itself was taken during a magnetic disturbance,
-         the cap held the heading offset forever: compass back
-         to true, diff >6 for good, map slanted, arrow yellow
-         facing the pin. A compass AND game azimuth both stable
-         4.5 s (phone truly still, compass settled — longer than
-         any stable stretch in his still-phone video, ~3 s at
-         the disturbed value) re-anchors to the settled compass,
-         so the map heads with the pin again. A slewing compass
-         or a turning phone resets a stability clock and the
-         1.307 cap rules exactly as before. */
-      else if(now-headStableSince>=4500&&now-gameStableSince>=4500){headAnchor=use;gameAnchor=gameAz;gatedHeading=use}
-      else gatedHeading=(allowed+6*Math.sign(diff)+360)%360;
+      else{
+        /* Constant-difference candidate (see 1.361 note above). */
+        if(diffCandVal==null||Math.abs(signedDiff(diff,diffCandVal))>3){
+          diffCandVal=diff;diffCandSince=now;diffCandGame0=gameAz;
+          diffCandGameMin=0;diffCandGameMax=0;
+          if(gateTimer){clearTimeout(gateTimer);gateTimer=null} /* proof clock restarts with the candidate */
+        }else{
+          diffCandVal=signedDiff(diffCandVal+signedDiff(diff,diffCandVal)*0.1,0);
+          const rel=signedDiff(gameAz,diffCandGame0);
+          if(rel<diffCandGameMin)diffCandGameMin=rel;
+          if(rel>diffCandGameMax)diffCandGameMax=rel;
+        }
+        const stableMs=now-diffCandSince;
+        const excursion=diffCandGameMax-diffCandGameMin;
+        const needMs=lastRawAcc<=0?9000:4500;
+        const fastMs=lastRawAcc<=0?9000:2500;
+        const stillNeed=lastRawAcc<=0?9000:4500;
+        const stillProof=now-headStableSince>=stillNeed&&now-gameStableSince>=stillNeed;
+        /* Travel witness (1.361): a constant difference alone
+           cannot tell a wrong anchor from a magnetic disturbance
+           that persists while walking. The ground can: walking
+           straight, travel heading agrees with the TRUE front.
+           If travel is much closer to the capped heading than
+           to the raw compass, the raw compass is the disturbed
+           one — veto the re-anchor and restart its proof clock.
+           If travel agrees with the raw compass, the anchor was
+           wrong and the re-anchor proceeds. No fresh travel
+           (sitting, no target): the constant-difference proof
+           above rules alone. */
+        const gatedCap=(allowed+6*Math.sign(diff)+360)%360;
+        const travelFresh=typeof window!=='undefined'&&window.__travelHeadingTs&&
+          now-window.__travelHeadingTs<3000&&isFinite(window.__travelHeading);
+        const travelVeto=travelFresh&&
+          Math.abs(signedDiff(gatedCap,window.__travelHeading))+25<
+          Math.abs(signedDiff(use,window.__travelHeading));
+        if(!travelVeto&&(stillProof||stableMs>=needMs||(stableMs>=fastMs&&excursion>=20))){
+          gateReanchor(use,now);
+        }else{
+          if(travelVeto)diffCandSince=now;
+          gatedHeading=gatedCap;
+          /* Belt to the native heartbeat: even if sensor pushes
+             stop, re-judge the last compass at the proof time so
+             a settled heading cannot stay capped in silence. */
+          if(!gateTimer&&typeof setTimeout==='function'){
+            gateTimer=setTimeout(()=>{gateTimer=null;
+              if(lastRawAz!=null)window.__onAz(lastRawAz,lastRawAcc)},
+              Math.max(60,needMs-stableMs+60));
+          }
+        }
+      }
       use=gatedHeading;
     }
   }else gatedHeading=use;
-  azNative=use;azNativeTs=now;scheduleAzRender()};
+  azNative=(use+360)%360;azNativeTs=now;scheduleAzRender()};
 /*1307 gate end*/
 /* 1.311 (Hilal's field verdict on 1.310: sitting, return and the
    newest pinned place rotate the map 90 deg, walking is good for
@@ -2038,6 +2107,9 @@ function syncWakeLock(){
   }catch(e){wlPending=false}
 }
 document.addEventListener('visibilitychange',syncWakeLock);
+document.addEventListener('visibilitychange',()=>{ /* 1.361 */
+  if(document.hidden)gateReset();
+  else{try{if(typeof GN!=='undefined'&&GN&&GN.requestAzimuth)GN.requestAzimuth()}catch(_){}}});
 window.addEventListener('pagehide',wlRelease);
 function openMap(){
   /* 1.275 (Hilal's order: «نظام الخط المتقطع طبّقيه لكل الأوضاع —
@@ -2154,8 +2226,8 @@ function openMapAt(lat,lng,kind){
     try{renderArrow();renderHomeArrow()}catch(_){}
     ptrKey='';smHeading=null;calmBeyondSince=0;calmBeyondDir=0;bearingAnimN=0;
     applyHeadingUp._tbSm=null;applyHeadingUp._tbKey='';applyHeadingUp._ts=0;
-    headAnchor=null;gameAnchor=null;gatedHeading=null;
-    headStableVal=null;gameStableVal=null;
+    gateReset(); /* 1.361: fresh anchor + candidate, every door */
+    try{if(typeof GN!=='undefined'&&GN&&GN.requestAzimuth)GN.requestAzimuth()}catch(_){}
   }
   if(!journeyPin||journeyPin.lat!==lat||journeyPin.lng!==lng)journeyPin=null;
   /* 1.160: open a LINE SESSION for the along-track counter — the origin is
@@ -2959,6 +3031,7 @@ function updatePtr(){
      target no longer resets the angle to snap onto it; the arrow
      glides from wherever it points to the new pin. Only the very
      first angle ever is seeded. */
+  if(typeof window!=='undefined'&&window.__gateReanchoredTs&&ptr._fyGateTs!==window.__gateReanchoredTs){ptr._fyGateTs=window.__gateReanchoredTs;ptr._fyBase=null;ptr._fySince=0;ptr._fySide=0}
   if(key!==ptrKey){ptrKey=key;ptrFrozen=false;ptrFrozenKey='';ptrFrozenGeo=null;ptr._nearAlignSince=0;ptrGreen=false;ptrDevSigned=null;ptr._corr=null;ptr._corrActive=false;ptrLockBrg=null;ptr._devVec=null;ptr._mapVec=null;ptr._fyDev=0;ptr._fastGreenUntil=0;ptr._alignSince=0;ptr._phDevMax=null;ptr._fySince=0;ptr._fySide=0;ptr._fyHold=0;ptr._fyCorrSince=0;ptr._fyRelSince=0;ptr._fyBase=null}
   // 1.223 (Hilal's field report, 2026-12-04): inside the arrival zone
   // the bearing is pure GPS wander — the range is a few metres and the
@@ -3060,6 +3133,9 @@ function updatePtr(){
        ptr._mapVec.y+=(mvy-ptr._mapVec.y)*aM;
      }
      ptr._travelDevRaw=tw>0?Math.atan2(tx,ty)*180/Math.PI:null;
+     if(tw>0&&moving&&typeof window!=='undefined'){
+       window.__travelHeading=(tb+ptr._travelDevRaw+360)%360;
+       window.__travelHeadingTs=nowT;} /* 1.361: gate travel witness */
      ptr._travelLarge=moveDev!=null&&moveDevS!=null&&
        Math.abs(moveDev)>60&&Math.abs(moveDevS)>60&&
        Math.sign(moveDev)===Math.sign(moveDevS);
@@ -3801,8 +3877,34 @@ function updateNav(){
    walking or standing. GPS course no longer feeds the dial at all; the
    map's heading-up mode keeps its own rule, untouched. */
 let compassSmooth=null;
+/* 1.361: one short direction line under the map, numbers only,
+   so a screenshot carries the deciding evidence: phone front
+   (true north), pin bearing, signed deviation, distance, and
+   whether the compass is settled or re-anchoring. No place
+   coordinates are ever written here. */
+function paintDirStatus(){
+  const el=document.getElementById('dirStatus');if(!el)return;
+  const now=Date.now();if(paintDirStatus._ts&&now-paintDirStatus._ts<400)return;
+  paintDirStatus._ts=now;
+  const ph=phoneHeading();
+  const gd=(typeof window!=='undefined'&&isFinite(window.__gateDiff))?window.__gateDiff:0;
+  let txt=L('🧭 مقدمة الهاتف ','🧭 Phone front ')+(ph==null?'—':Math.round(ph)+'°');
+  if(navTarget&&myLoc&&!navTargetHidden()){
+    const ploc=(typeof dispLoc!=='undefined'&&dispLoc)?dispLoc:myLoc;
+    const tb=brg(ploc.lat,ploc.lng,navTarget.lat,navTarget.lng);
+    const dd=hav(ploc.lat,ploc.lng,navTarget.lat,navTarget.lng);
+    const dev=ph==null?null:Math.round(((ph-tb+540)%360)-180);
+    txt+=L(' • الدبوس ',' • Pin ')+Math.round(tb)+'°'
+      +L(' • الانحراف ',' • Deviation ')+(dev==null?'—':(dev>0?'+':'')+dev+'°')
+      +' • '+(dd>=1000?(dd/1000).toFixed(1)+L(' كم',' km'):Math.round(dd)+L(' م',' m'))
+      +((typeof ptrGreen!=='undefined'&&ptrGreen)?L(' • مستقيم',' • Straight'):L(' • منحرف',' • Deviated'));
+  }
+  txt+=Math.abs(gd)>6?L(' • جارٍ إعادة ضبط البوصلة',' • Compass re-anchoring'):L(' • البوصلة ثابتة',' • Compass settled');
+  if(el.textContent!==txt)el.textContent=txt;
+}
 function compassHeading(){return phoneHeading()}
 function renderCompass(){
+  try{paintDirStatus()}catch(_){}
   const ring=$('compassRing');if(!ring)return;
   const letters=[L('ش','N'),L('ق','E'),L('ج','S'),L('غ','W')];
   const key=letters.join('|');
@@ -4538,7 +4640,12 @@ $('btnOpenMapDl').onclick=()=>{showPage('map');setTimeout(()=>{const el=$('packC
 $('btnBackFromMap').onclick=()=>showPage('home');
 $('btnLayerRoads').onclick=()=>setMapLayer(false);
 $('btnLayerSat').onclick=()=>setMapLayer(true);
-$('btnHeadingUp').onclick=()=>{headingUp=!headingUp;$('btnHeadingUp').classList.toggle('gold',headingUp);lastBearingApplied=null;smHeading=null;if(headingUp){applyHeadingUp()}else if(mapObj){try{mapObj.easeTo({bearing:0,duration:300})}catch(e){}}};
+$('btnHeadingUp').classList.toggle('gold',headingUp); /* 1.361: restored choice shows gold */
+$('btnHeadingUp').onclick=()=>{headingUp=!headingUp;$('btnHeadingUp').classList.toggle('gold',headingUp);
+  try{localStorage.setItem('headingUp',headingUp?'1':'0')}catch(e){}
+  lastBearingApplied=null;smHeading=null;
+  if(headingUp){gateReset();try{if(GN&&GN.requestAzimuth)GN.requestAzimuth()}catch(_){}applyHeadingUp()}
+  else if(mapObj){try{mapObj.easeTo({bearing:0,duration:300})}catch(e){}}};
 $('btnMyLoc').onclick=()=>{
   hidePackPreviewDot(); // 1.232: returning to my place ends the pack preview dot
   if(!myLoc){if(GN&&GN.requestLocation)GN.requestLocation();alert(L('لا إشارة GPS بعد: امنح التطبيق إذن الموقع وفعّل GPS ثم انتظر ثوانٍ.','No GPS signal yet: grant the app location permission, turn on GPS, then wait a few seconds.'));return}

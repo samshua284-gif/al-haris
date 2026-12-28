@@ -7,6 +7,7 @@ import android.content.pm.PackageManager;
 import android.location.Location;
 import android.location.LocationListener;
 import android.location.LocationManager;
+import android.hardware.GeomagneticField;
 import android.media.AudioManager;
 import android.media.Ringtone;
 import android.media.RingtoneManager;
@@ -292,6 +293,56 @@ public class MainActivity extends Activity {
     private Sensor gameSensor; /* 1.307: game rotation vector (no magnetometer) — relative-rotation witness */
     private float lastAz = -1f;
     private float lastGameAz = -1f;
+    /* 1.361: heartbeat + true north. The old dedupe (no push under
+       1 deg compass / 0.5 deg game, no heartbeat, dedupe never
+       reset on resume) starved the page while the phone sat
+       still: a disturbed gyro-gate anchor could never re-anchor
+       in silence, and reopening kept a stale gated heading.
+       Now an unchanged reading still pushes every 500 ms, the
+       dedupe resets on resume/pause, the page can ask for an
+       immediate push (GN.requestAzimuth), sensor accuracy rides
+       with the compass, and the magnetic azimuth is corrected
+       to TRUE north with the declination at the last fix
+       (true = magnetic + declination, east positive) — pin
+       bearings and GPS course are true-north, the raw sensor
+       is magnetic-north. The game witness stays relative and
+       uncorrected, exactly as before. */
+    private float lastMagneticAz = -1f;
+    private float declinationDeg = 0f;
+    private int azAccuracy = 3;
+    private long lastAzPushTs = 0;
+    private long lastGamePushTs = 0;
+    private void updateDeclination(Location l) {
+        if (l == null) return;
+        try {
+            GeomagneticField gf = new GeomagneticField(
+                (float) l.getLatitude(), (float) l.getLongitude(),
+                (float) l.getAltitude(),
+                l.getTime() > 0 ? l.getTime() : System.currentTimeMillis());
+            float d = gf.getDeclination();
+            if (Float.isFinite(d) && Math.abs(d) < 60f) declinationDeg = d;
+        } catch (Exception ignored) {}
+    }
+    private float trueAzimuth(float magnetic) {
+        float t = magnetic + declinationDeg;
+        t %= 360f; if (t < 0) t += 360f;
+        return t;
+    }
+    private void pushAzimuthNow() {
+        if (web == null) return;
+        lastAz = -1f; lastGameAz = -1f;
+        if (lastGameAzStored >= 0) {
+            final String jg = "window.__onGameAz&&window.__onGameAz(" + lastGameAzStored + ")";
+            web.post(() -> web.evaluateJavascript(jg, null));
+            lastGameAz = lastGameAzStored; lastGamePushTs = System.currentTimeMillis();
+        }
+        if (lastMagneticAz >= 0) {
+            final String js = "window.__onAz&&window.__onAz(" + trueAzimuth(lastMagneticAz) + "," + azAccuracy + ")";
+            web.post(() -> web.evaluateJavascript(js, null));
+            lastAz = lastMagneticAz; lastAzPushTs = System.currentTimeMillis();
+        }
+    }
+    private float lastGameAzStored = -1f;
     private final float[] rotMat = new float[9];
     private final float[] remapped = new float[9];
     private final float[] orient = new float[3];
@@ -314,20 +365,30 @@ public class MainActivity extends Activity {
             }
             if (az < 0) az += 360f;
             boolean isGame = e.sensor.getType() == Sensor.TYPE_GAME_ROTATION_VECTOR;
+            long nowMs = System.currentTimeMillis();
             if (isGame) {
-                if (lastGameAz >= 0) { float d = Math.abs(az - lastGameAz); if (d > 180) d = 360 - d; if (d < 0.5f) return; }
-                lastGameAz = az;
+                lastGameAzStored = az;
+                if (lastGameAz >= 0 && nowMs - lastGamePushTs < 500) { float d = Math.abs(az - lastGameAz); if (d > 180) d = 360 - d; if (d < 0.5f) return; }
+                lastGameAz = az; lastGamePushTs = nowMs;
             } else {
-                if (lastAz >= 0) { float d = Math.abs(az - lastAz); if (d > 180) d = 360 - d; if (d < 1f) return; }
-                lastAz = az;
+                lastMagneticAz = az;
+                if (e.accuracy >= 0) azAccuracy = e.accuracy;
+                if (lastAz >= 0 && nowMs - lastAzPushTs < 500) { float d = Math.abs(az - lastAz); if (d > 180) d = 360 - d; if (d < 1f) return; }
+                lastAz = az; lastAzPushTs = nowMs;
             }
             if (web == null) return;
             final String js = isGame
                 ? "window.__onGameAz&&window.__onGameAz(" + az + ")"
-                : "window.__onAz&&window.__onAz(" + az + ")";
+                : "window.__onAz&&window.__onAz(" + trueAzimuth(az) + "," + azAccuracy + ")";
             web.post(() -> web.evaluateJavascript(js, null));
         }
-        @Override public void onAccuracyChanged(Sensor s, int a) {}
+        @Override public void onAccuracyChanged(Sensor s, int a) {
+            if (s != null && s.getType() != Sensor.TYPE_GAME_ROTATION_VECTOR && a >= 0) {
+                azAccuracy = a;
+                /* Accuracy changed: let the page re-judge at once. */
+                lastAzPushTs = 0;
+            }
+        }
     };
 
     @Override protected void onResume() {
@@ -343,6 +404,8 @@ public class MainActivity extends Activity {
                 if (rotSensor == null) rotSensor = smgr.getDefaultSensor(Sensor.TYPE_ORIENTATION);
                 gameSensor = smgr.getDefaultSensor(Sensor.TYPE_GAME_ROTATION_VECTOR);
             }
+            lastAz = -1f; lastGameAz = -1f; lastAzPushTs = 0; lastGamePushTs = 0; /* 1.361: first reading after resume always pushes */
+            updateDeclination(G.lastFix(this));
             if (rotSensor != null) smgr.registerListener(azListener, rotSensor, SensorManager.SENSOR_DELAY_UI);
             if (gameSensor != null) smgr.registerListener(azListener, gameSensor, SensorManager.SENSOR_DELAY_UI);
         } catch (Exception ignored) {}
@@ -353,6 +416,7 @@ public class MainActivity extends Activity {
         super.onPause();
         G.setUiAlive(this, false);
         try { if (smgr != null) smgr.unregisterListener(azListener); } catch (Exception ignored) {}
+        lastAz = -1f; lastGameAz = -1f; lastAzPushTs = 0; lastGamePushTs = 0; /* 1.361 */
         try { lm.removeUpdates(uiLoc); } catch (Exception ignored) {}
     }
 
@@ -379,6 +443,7 @@ public class MainActivity extends Activity {
 
     private void pushLoc(Location l) {
         if (l == null || web == null) return;
+        updateDeclination(l); /* 1.361: declination follows the fix */
         try {
             JSONObject o = new JSONObject();
             o.put("lat", l.getLatitude()); o.put("lng", l.getLongitude());
@@ -691,6 +756,12 @@ public class MainActivity extends Activity {
             });
         }
 
+        /* 1.361: the page asks for an immediate compass+game push
+           on pin entry, heading-up switch-on and return to the
+           foreground, so no stale gated heading is ever shown. */
+        @JavascriptInterface public void requestAzimuth() {
+            runOnUiThread(() -> pushAzimuthNow());
+        }
         @JavascriptInterface public void requestLocation() {
             runOnUiThread(() -> {
                 if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED
